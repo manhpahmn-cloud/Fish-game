@@ -1,6 +1,6 @@
 {
-  "name": "Empty App",
-  "description": "A clean empty starter application ready for code import.",
+  "name": "Thủy Cung Cộng Tác - Co-op Virtual Aquarium",
+  "description": "Co-op Multiplayer Virtual Aquarium với cá chuyển động xương sống đa đốt, đồng bộ Firebase / 2 tab thời gian thực, giao diện Deep Ocean Glassmorphism và âm thanh Web Audio API.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
