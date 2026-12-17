@@ -20,7 +20,8 @@
   const SCORE_WEIGHTS = {
     feeds: 3,
     collects: 10,
-    hearts: 5
+    hearts: 5,
+    cleans: 6
   };
 
   const DEFAULT_COLORS = [
@@ -320,7 +321,7 @@
       this._emitStateChange();
     }
 
-    sendCursor(nx, ny, active) {
+    sendCursor(nx, ny, active, laserActive) {
       if (!this._state || !this._localPlayerId) return;
       const player = this._state.players[this._localPlayerId];
       if (!player) return;
@@ -328,9 +329,10 @@
       const cx = clamp(Number(nx) || 0.5, 0, 1);
       const cy = clamp(Number(ny) || 0.5, 0, 1);
       const isActive = Boolean(active);
-      const activeChanged = !player.cursor || player.cursor.active !== isActive;
+      const isLaser = Boolean(laserActive);
+      const activeChanged = !player.cursor || player.cursor.active !== isActive || Boolean(player.cursor.laserActive) !== isLaser;
 
-      player.cursor = { nx: cx, ny: cy, active: isActive };
+      player.cursor = { nx: cx, ny: cy, active: isActive, laserActive: isLaser };
       player.lastSeen = Date.now();
 
       const now = Date.now();
@@ -341,9 +343,9 @@
           clearTimeout(this._pendingCursorTimer);
           this._pendingCursorTimer = null;
         }
-        this._flushCursor(cx, cy, isActive);
+        this._flushCursor(cx, cy, isActive, isLaser);
       } else {
-        this._lastCursorPayload = { nx: cx, ny: cy, active: isActive };
+        this._lastCursorPayload = { nx: cx, ny: cy, active: isActive, laserActive: isLaser };
         if (!this._pendingCursorTimer) {
           this._pendingCursorTimer = setTimeout(() => {
             this._pendingCursorTimer = null;
@@ -351,7 +353,8 @@
               this._flushCursor(
                 this._lastCursorPayload.nx,
                 this._lastCursorPayload.ny,
-                this._lastCursorPayload.active
+                this._lastCursorPayload.active,
+                this._lastCursorPayload.laserActive
               );
             }
           }, CURSOR_THROTTLE_MS - elapsed);
@@ -359,19 +362,20 @@
       }
     }
 
-    _flushCursor(nx, ny, active) {
+    _flushCursor(nx, ny, active, laserActive) {
       if (!this._roomId || !this._localPlayerId) return;
       this._lastCursorSentAt = Date.now();
+      const cursorObj = { nx, ny, active, laserActive: Boolean(laserActive) };
 
       if (this._mode === 'firebase' && this._fb) {
         const { dbMod, db } = this._fb;
         const cRef = dbMod.ref(db, `rooms/${this._roomId}/players/${this._localPlayerId}/cursor`);
-        dbMod.set(cRef, { nx, ny, active }).catch(() => {});
+        dbMod.set(cRef, cursorObj).catch(() => {});
       } else {
         this._broadcastDemo({
           type: 'CURSOR',
           playerId: this._localPlayerId,
-          cursor: { nx, ny, active },
+          cursor: cursorObj,
           lastSeen: this._lastCursorSentAt
         });
       }
@@ -1136,6 +1140,111 @@
       this._emitStateChange();
     }
 
+    updateCare(patch) {
+      if (!this._state || !patch) return;
+      this._state.care = this._normalizeCare(Object.assign({}, this._state.care || {}, patch));
+      this._syncPath('care', this._state.care, 'SYNC_CARE');
+      this._emitStateChange();
+    }
+
+    cleanAlgaeSpot(spotId, playerId, playerName) {
+      if (!this._state || !this._state.care || !Array.isArray(this._state.care.algaeSpots)) return false;
+      const idx = this._state.care.algaeSpots.findIndex((s) => s && s.id === spotId);
+      if (idx === -1) return false;
+
+      this._state.care.algaeSpots.splice(idx, 1);
+      this._state.pool = this._state.pool || { coins: 0, pearls: 0 };
+      this._state.pool.coins += 8;
+
+      const pid = playerId || this._localPlayerId;
+      const updatedStats = pid ? this._applyStatIncrementLocal(pid, 'cleans', 1, 0) : null;
+
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        const updates = {};
+        updates[`rooms/${this._roomId}/care`] = stripUndefined(this._state.care);
+        updates[`rooms/${this._roomId}/pool`] = stripUndefined(this._state.pool);
+        if (pid && updatedStats) updates[`rooms/${this._roomId}/players/${pid}/stats`] = updatedStats;
+        dbMod.update(dbMod.ref(db), updates).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({
+          type: 'SYNC_STATE_PATCH',
+          care: this._state.care,
+          pool: this._state.pool,
+          statPlayerId: pid,
+          statVal: updatedStats ? safeClone(updatedStats) : null
+        });
+      }
+      this._emitStateChange();
+      return true;
+    }
+
+    buyRelic(relicId, costCoins, costPearls, buyerName) {
+      if (!this._state || !relicId) return false;
+      this._state.pool = this._state.pool || { coins: 0, pearls: 0 };
+      this._state.care = this._normalizeCare(this._state.care);
+      if (this._state.care.relics.indexOf(relicId) !== -1) return false;
+
+      const cCost = Math.max(0, Number(costCoins) || 0);
+      const pCost = Math.max(0, Number(costPearls) || 0);
+      if ((this._state.pool.coins || 0) < cCost || (this._state.pool.pearls || 0) < pCost) return false;
+
+      this._state.pool.coins -= cCost;
+      this._state.pool.pearls -= pCost;
+      this._state.care.relics.push(relicId);
+
+      const relDef = Aquarium.RELICS && Aquarium.RELICS[relicId];
+      const msg = this._appendChatLocal('⚓ ' + (buyerName || this._localPlayerName) + ' đã đặt ' + (relDef ? relDef.name : relicId) + ' xuống đáy bể!', true);
+
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        const updates = {};
+        updates[`rooms/${this._roomId}/pool`] = stripUndefined(this._state.pool);
+        updates[`rooms/${this._roomId}/care`] = stripUndefined(this._state.care);
+        updates[`rooms/${this._roomId}/chat`] = stripUndefined(this._state.chat);
+        dbMod.update(dbMod.ref(db), updates).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({
+          type: 'SYNC_STATE_PATCH',
+          pool: this._state.pool,
+          care: this._state.care,
+          chatMsg: msg
+        });
+      }
+      this._emitStateChange();
+      return true;
+    }
+
+    recordEncyclopedia(fish) {
+      if (!this._state || !fish) return;
+      this._state.encyclopedia = this._state.encyclopedia || {};
+      const key = fish.customSpec
+        ? ('custom_' + String(fish.customSpec.name || fish.name || fish.speciesId).toLowerCase().replace(/[^a-z0-9\u00c0-\u1ef9]+/g, '_'))
+        : (fish.speciesId || 'betta_halfmoon');
+      const existing = this._state.encyclopedia[key];
+      const sp = Aquarium.SPECIES && Aquarium.SPECIES[fish.speciesId];
+      const entry = {
+        key,
+        name: fish.customSpec ? fish.customSpec.name : (sp ? sp.name : (fish.name || key)),
+        speciesId: fish.speciesId || 'betta_halfmoon',
+        customSpec: fish.customSpec ? safeClone(fish.customSpec) : (existing ? existing.customSpec : null),
+        count: (existing ? (existing.count || 0) : 0) + 1,
+        maxGrowth: Math.max(existing ? (existing.maxGrowth || 0) : 0, Number(fish.growth) || 0.85),
+        firstSeenAt: existing ? existing.firstSeenAt : Date.now()
+      };
+      this._state.encyclopedia[key] = entry;
+      this._syncPath('encyclopedia', this._state.encyclopedia, 'SYNC_ENCYCLOPEDIA');
+    }
+
+    setPomodoro(pomo) {
+      if (!this._state) return;
+      this._state.pomodoro = pomo ? safeClone(pomo) : null;
+      this._syncPath('pomodoro', this._state.pomodoro, 'SYNC_POMODORO');
+      this._emitStateChange();
+    }
+
     // ==================== INTERNAL HELPERS ====================
 
     _applyStatIncrementLocal(playerId, field, amount, bonusScore) {
@@ -1143,8 +1252,8 @@
       const player = this._state.players[playerId];
       if (!player) return null;
 
-      player.stats = player.stats || { feeds: 0, collects: 0, hearts: 0, score: 0 };
-      if (field === 'feeds' || field === 'collects' || field === 'hearts') {
+      player.stats = player.stats || { feeds: 0, collects: 0, hearts: 0, cleans: 0, score: 0 };
+      if (field === 'feeds' || field === 'collects' || field === 'hearts' || field === 'cleans') {
         player.stats[field] = (Number(player.stats[field]) || 0) + amount;
       }
       const weight = SCORE_WEIGHTS[field] || 0;
@@ -1232,8 +1341,8 @@
         isBot: Boolean(isBot),
         online: true,
         lastSeen: Date.now(),
-        cursor: { nx: 0.5, ny: 0.5, active: false },
-        stats: { feeds: 0, collects: 0, hearts: 0, score: 0 }
+        cursor: { nx: 0.5, ny: 0.5, active: false, laserActive: false },
+        stats: { feeds: 0, collects: 0, hearts: 0, cleans: 0, score: 0 }
       };
     }
 
@@ -1291,8 +1400,8 @@
       Object.keys(players).forEach((pid) => {
         const p = players[pid];
         if (p) {
-          p.stats = p.stats || { feeds: 0, collects: 0, hearts: 0, score: 0 };
-          p.cursor = p.cursor || { nx: 0.5, ny: 0.5, active: false };
+          p.stats = p.stats || { feeds: 0, collects: 0, hearts: 0, cleans: 0, score: 0 };
+          p.cursor = p.cursor || { nx: 0.5, ny: 0.5, active: false, laserActive: false };
         }
       });
 
@@ -1322,7 +1431,22 @@
         eggs: src.eggs && typeof src.eggs === 'object' ? src.eggs : {},
         quests: this._normalizeQuests(src.quests),
         unlockedMythics: toArray(src.unlockedMythics),
-        aiFreeCredits: src.aiFreeCredits != null ? Math.max(0, Number(src.aiFreeCredits) || 0) : 1
+        aiFreeCredits: src.aiFreeCredits != null ? Math.max(0, Number(src.aiFreeCredits) || 0) : 1,
+        care: this._normalizeCare(src.care),
+        encyclopedia: src.encyclopedia && typeof src.encyclopedia === 'object' ? src.encyclopedia : {},
+        pomodoro: src.pomodoro || null
+      };
+    }
+
+    _normalizeCare(rawCare) {
+      const c = rawCare && typeof rawCare === 'object' ? rawCare : {};
+      return {
+        algaeSpots: toArray(c.algaeSpots),
+        aeratorOn: c.aeratorOn !== false,
+        bubbleHoopOn: Boolean(c.bubbleHoopOn),
+        musicBoxOn: Boolean(c.musicBoxOn),
+        relics: toArray(c.relics),
+        chestOpenUntil: Number(c.chestOpenUntil) || 0
       };
     }
 
@@ -1842,6 +1966,24 @@
           break;
         }
 
+        case 'SYNC_CARE': {
+          this._state.care = this._normalizeCare(msg.data);
+          this._emitStateChange();
+          break;
+        }
+
+        case 'SYNC_ENCYCLOPEDIA': {
+          this._state.encyclopedia = msg.data && typeof msg.data === 'object' ? msg.data : {};
+          this._emitStateChange();
+          break;
+        }
+
+        case 'SYNC_POMODORO': {
+          this._state.pomodoro = msg.data || null;
+          this._emitStateChange();
+          break;
+        }
+
         case 'FISH_META': {
           if (msg.fishId && this._state.fishes && this._state.fishes[msg.fishId] && msg.patch) {
             Object.assign(this._state.fishes[msg.fishId], msg.patch);
@@ -1855,6 +1997,12 @@
           if (msg.environment) this._state.environment = this._normalizeEnvironment(msg.environment);
           if (msg.eggs) this._state.eggs = msg.eggs;
           if (msg.quests) this._state.quests = this._normalizeQuests(msg.quests);
+          if (msg.care) this._state.care = this._normalizeCare(msg.care);
+          if (msg.encyclopedia) this._state.encyclopedia = msg.encyclopedia;
+          if (msg.pomodoro !== undefined) this._state.pomodoro = msg.pomodoro;
+          if (msg.statPlayerId && msg.statVal && this._state.players && this._state.players[msg.statPlayerId]) {
+            this._state.players[msg.statPlayerId].stats = msg.statVal;
+          }
           if (msg.unlockedMythics) this._state.unlockedMythics = toArray(msg.unlockedMythics);
           if (msg.aiFreeCredits != null) this._state.aiFreeCredits = Number(msg.aiFreeCredits) || 0;
           if (msg.newFish && msg.newFish.id) {
@@ -1900,6 +2048,9 @@
       this._state.quests = incoming.quests;
       this._state.unlockedMythics = incoming.unlockedMythics;
       this._state.aiFreeCredits = incoming.aiFreeCredits;
+      this._state.care = incoming.care;
+      this._state.encyclopedia = incoming.encyclopedia;
+      this._state.pomodoro = incoming.pomodoro;
 
       // Merge chat without duplicates
       const chatMap = new Map();
@@ -1939,7 +2090,10 @@
         eggs: safeClone(this._state.eggs || {}),
         quests: safeClone(this._state.quests || {}),
         unlockedMythics: (this._state.unlockedMythics || []).slice(),
-        aiFreeCredits: this._state.aiFreeCredits != null ? this._state.aiFreeCredits : 1
+        aiFreeCredits: this._state.aiFreeCredits != null ? this._state.aiFreeCredits : 1,
+        care: safeClone(this._state.care || {}),
+        encyclopedia: safeClone(this._state.encyclopedia || {}),
+        pomodoro: safeClone(this._state.pomodoro || null)
       };
     }
 
@@ -2493,6 +2647,24 @@
       unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/aiFreeCredits`), (snap) => {
         if (!this._state || !snap.exists()) return;
         this._state.aiFreeCredits = Math.max(0, Number(snap.val()) || 0);
+        this._emitStateChange();
+      }));
+
+      unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/care`), (snap) => {
+        if (!this._state || !snap.exists()) return;
+        this._state.care = this._normalizeCare(snap.val());
+        this._emitStateChange();
+      }));
+
+      unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/encyclopedia`), (snap) => {
+        if (!this._state) return;
+        this._state.encyclopedia = snap.exists() ? (snap.val() || {}) : {};
+        this._emitStateChange();
+      }));
+
+      unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/pomodoro`), (snap) => {
+        if (!this._state) return;
+        this._state.pomodoro = snap.exists() ? snap.val() : null;
         this._emitStateChange();
       }));
 

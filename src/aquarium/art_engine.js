@@ -193,6 +193,14 @@
       tailSize: 0.54,
       eyeForward: 0.31,
       eyeUp: 0.25
+    },
+    pleco_cleaner: {
+      lenMult: 2.32,
+      dorsal: [0.10, 0.22, 0.24, 0.19, 0.12, 0.075, 0.045],
+      ventral: [0.05, 0.09, 0.10, 0.09, 0.07, 0.05, 0.035],
+      tailSize: 0.46,
+      eyeForward: 0.30,
+      eyeUp: 0.28
     }
   };
 
@@ -278,6 +286,18 @@
       this.emotes = [];
       this.floatingTexts = [];
       this.microBubbles = [];
+      this._hoopFlashTimer = 0;
+      this._localLaser = { nx: 0.5, ny: 0.5, active: false };
+      this._aeratorBubbles = [];
+      for (let i = 0; i < 14; i++) {
+        this._aeratorBubbles.push({
+          dx: (Math.random() - 0.5) * 0.018,
+          ny: 0.12 + (i / 14) * 0.74,
+          r: 1.8 + Math.random() * 2.8,
+          speed: 0.16 + Math.random() * 0.12,
+          phase: i * 0.65
+        });
+      }
 
       // Ambient ocean particles & Boids school
       this.plankton = [];
@@ -803,6 +823,54 @@
       return out.toDataURL('image/png');
     }
 
+    hitTestAlgae(nx, ny, state) {
+      const st = state || this._lastState;
+      const spots = st && st.care && Array.isArray(st.care.algaeSpots) ? st.care.algaeSpots : [];
+      if (spots.length === 0) return null;
+      const px = nx * this.width;
+      const py = ny * this.height;
+      for (let i = spots.length - 1; i >= 0; i--) {
+        const sp = spots[i];
+        if (!sp) continue;
+        const sx = sp.nx * this.width;
+        const sy = sp.ny * this.height;
+        const hitR = (sp.r || 28) * this.viewScale + 16;
+        const d2 = (sx - px) * (sx - px) + (sy - py) * (sy - py);
+        if (d2 <= hitR * hitR) return sp.id;
+      }
+      return null;
+    }
+
+    hitTestRelic(nx, ny, state) {
+      const st = state || this._lastState;
+      const relics = st && st.care && Array.isArray(st.care.relics) ? st.care.relics : [];
+      if (relics.length === 0) return null;
+      const RELICS = Aquarium.RELICS || {};
+      const px = nx * this.width;
+      const py = ny * this.height;
+      for (let i = 0; i < relics.length; i++) {
+        const rid = relics[i];
+        const rDef = RELICS[rid];
+        if (!rDef) continue;
+        const ax = rDef.anchorX || 0.5;
+        const rx = ax * this.width;
+        const ry = this._getSeabedY(ax) - 24 * this.viewScale;
+        const d2 = (rx - px) * (rx - px) + (ry - py) * (ry - py);
+        if (d2 <= (44 * this.viewScale) * (44 * this.viewScale)) return rid;
+      }
+      return null;
+    }
+
+    triggerHoopFlash() {
+      this._hoopFlashTimer = 0.85;
+    }
+
+    setLocalLaser(nx, ny, active) {
+      this._localLaser.nx = clamp(nx || 0.5, 0, 1);
+      this._localLaser.ny = clamp(ny || 0.5, 0, 1);
+      this._localLaser.active = Boolean(active);
+    }
+
     spawnRipple(nx, ny, color, strength) {
       if (this.ripples.length > 36) this.ripples.shift();
       this.ripples.push({
@@ -972,7 +1040,18 @@
         }
       }
 
-      // Update mouth micro-bubbles
+      // Update mouth micro-bubbles & hoop flash & aerator column
+      if (this._hoopFlashTimer > 0) {
+        this._hoopFlashTimer = Math.max(0, this._hoopFlashTimer - stepDt);
+      }
+      for (let i = 0; i < this._aeratorBubbles.length; i++) {
+        const ab = this._aeratorBubbles[i];
+        ab.ny -= ab.speed * stepDt;
+        if (ab.ny < 0.08) {
+          ab.ny = 0.87;
+          ab.dx = (Math.random() - 0.5) * 0.022;
+        }
+      }
       for (let i = this.microBubbles.length - 1; i >= 0; i--) {
         const mb = this.microBubbles[i];
         mb.age += stepDt;
@@ -1223,15 +1302,24 @@
       // 6. Foreground Sandy Seabed + Caustic Sand Shimmer + Pebbles
       this._renderForegroundSeabed(ctx, w, h, t);
 
-      // 7. Unlocked Bioluminescent Corals (draggable positions)
+      // 7. Unlocked Bioluminescent Corals (draggable positions) & Sunken Relics
+      if (state && state.care && Array.isArray(state.care.relics) && state.care.relics.length > 0) {
+        this._renderRelics(ctx, state.care, w, h, t);
+      }
+      if (state && state.care && state.care.aeratorOn !== false) {
+        this._renderAerator(ctx, w, h, t);
+      }
       if (state && Array.isArray(state.corals)) {
         const coralPos = (state.environment && state.environment.coralPositions) || {};
         this._renderCorals(ctx, state.corals, coralPos, w, h, t);
       }
 
-      // 7b. Hybrid Breeding Eggs resting on seabed
+      // 7b. Hybrid Breeding Eggs resting on seabed & Bubble Hoop toy
       if (state && state.eggs) {
         this._renderEggs(ctx, state.eggs, w, h, t);
+      }
+      if (state && state.care && state.care.bubbleHoopOn) {
+        this._renderBubbleHoop(ctx, w, h, t);
       }
 
       // 8. Sinking Food Pellets
@@ -1269,11 +1357,16 @@
       this._renderEmotes(ctx, w, h);
       this._renderFloatingTexts(ctx, w, h);
 
-      // 13. Subtle Abyssal Vignette
+      // 13. Subtle Abyssal Vignette & Glass Algae Spots
       ctx.fillStyle = this._vignetteGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // 14. Live Multiplayer Remote Cursors
+      if (state && state.care && Array.isArray(state.care.algaeSpots) && state.care.algaeSpots.length > 0) {
+        this._renderGlassAlgae(ctx, state.care.algaeSpots, w, h, t);
+      }
+
+      // 14. Laser Pointers & Live Multiplayer Remote Cursors
+      this._renderLaserPointers(ctx, state ? state.players : null, w, h, t);
       if (state && state.players) {
         this._renderRemoteCursors(ctx, state.players, localPlayerId, t);
       }
@@ -1815,6 +1908,225 @@
           ctx.fillRect(-barW * 0.5, -r - 12 * s, barW * hpFrac, 5 * s);
           ctx.restore();
         }
+      }
+    }
+
+    _renderRelics(ctx, care, w, h, t) {
+      const RELICS = Aquarium.RELICS || {};
+      const s = this.viewScale;
+      const now = Date.now();
+      for (let i = 0; i < care.relics.length; i++) {
+        const rid = care.relics[i];
+        const rDef = RELICS[rid];
+        if (!rDef) continue;
+        const ax = rDef.anchorX || 0.5;
+        const cx = ax * w;
+        const cy = this._getSeabedY(ax) + 4;
+
+        if (rid === 'treasure_chest') {
+          const isOpen = (care.chestOpenUntil || 0) > now || (Math.sin(t * 0.5) > 0.65);
+          if (isOpen) {
+            this._drawGlow('#fbbf24', cx, cy - 22 * s, 54 * s, 0.55);
+          }
+          ctx.save();
+          ctx.translate(cx, cy - 2 * s);
+          // Chest base
+          ctx.fillStyle = '#78350f';
+          this._roundRectPath(ctx, -24 * s, -20 * s, 48 * s, 22 * s, 4 * s);
+          ctx.fill();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2.2 * s;
+          ctx.stroke();
+          // Gold treasure glint when open
+          if (isOpen) {
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.ellipse(0, -20 * s, 17 * s, 5 * s, 0, Math.PI, TWO_PI);
+            ctx.fill();
+          }
+          // Hinged lid
+          ctx.save();
+          ctx.translate(-22 * s, -20 * s);
+          ctx.rotate(isOpen ? -0.52 : 0);
+          ctx.fillStyle = '#92400e';
+          this._roundRectPath(ctx, 0, -13 * s, 44 * s, 13 * s, 5 * s);
+          ctx.fill();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.stroke();
+          ctx.restore();
+          ctx.restore();
+        } else if (rid === 'torii_gate') {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.fillStyle = '#b91c1c';
+          // Twin pillars
+          ctx.fillRect(-26 * s, -72 * s, 7 * s, 72 * s);
+          ctx.fillRect(19 * s, -72 * s, 7 * s, 72 * s);
+          // Lower tie beam (Nuki)
+          ctx.fillRect(-34 * s, -54 * s, 68 * s, 6 * s);
+          // Curved top lintel (Kasagi)
+          ctx.fillStyle = '#dc2626';
+          ctx.beginPath();
+          ctx.moveTo(-42 * s, -74 * s);
+          ctx.quadraticCurveTo(0, -68 * s, 42 * s, -74 * s);
+          ctx.lineTo(44 * s, -81 * s);
+          ctx.quadraticCurveTo(0, -75 * s, -44 * s, -81 * s);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        } else if (rid === 'sunken_ship') {
+          ctx.save();
+          ctx.translate(cx, cy - 4 * s);
+          ctx.rotate(-0.14);
+          // Wooden hull
+          ctx.fillStyle = '#451a03';
+          ctx.beginPath();
+          ctx.moveTo(-44 * s, -22 * s);
+          ctx.lineTo(46 * s, -26 * s);
+          ctx.quadraticCurveTo(36 * s, 4 * s, 18 * s, 6 * s);
+          ctx.lineTo(-28 * s, 6 * s);
+          ctx.quadraticCurveTo(-42 * s, -4 * s, -44 * s, -22 * s);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          // Broken mast & tattered sail
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(-4 * s, -72 * s, 4.5 * s, 50 * s);
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.25)';
+          ctx.beginPath();
+          ctx.moveTo(0, -68 * s);
+          ctx.quadraticCurveTo(22 * s, -54 * s, 16 * s, -34 * s);
+          ctx.lineTo(0, -38 * s);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    _renderAerator(ctx, w, h, t) {
+      const s = this.viewScale;
+      const ax = 0.14;
+      const sx = ax * w;
+      const sy = this._getSeabedY(ax) + 2;
+
+      // Volcanic porous air stone
+      ctx.save();
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 4 * s, 14 * s, 7 * s, 0, Math.PI, TWO_PI);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.4)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Rising oxygen column bubbles
+      for (let i = 0; i < this._aeratorBubbles.length; i++) {
+        const ab = this._aeratorBubbles[i];
+        const bx = (ax + ab.dx + Math.sin(t * 4.5 + ab.phase) * 0.004) * w;
+        const by = ab.ny * h;
+        const br = ab.r * s;
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.24)';
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, TWO_PI);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.68)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _renderBubbleHoop(ctx, w, h, t) {
+      const s = this.viewScale;
+      const hx = 0.50 * w;
+      const hy = 0.40 * h + Math.sin(t * 1.8) * 5 * s;
+      const rad = 42 * s;
+      const flash = this._hoopFlashTimer > 0 ? clamp(this._hoopFlashTimer / 0.85, 0, 1) : 0;
+
+      this._drawGlow(flash > 0 ? '#fde047' : '#38bdf8', hx, hy, rad * (1.35 + flash * 0.4), 0.28 + flash * 0.45);
+      ctx.save();
+      ctx.strokeStyle = flash > 0 ? '#fef08a' : 'rgba(125, 211, 252, 0.72)';
+      ctx.lineWidth = (2.5 + flash * 2) * s;
+      ctx.beginPath();
+      ctx.ellipse(hx, hy, rad * 0.48, rad, 0, 0, TWO_PI);
+      ctx.stroke();
+
+      // Orbiting ring micro-bubbles
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
+      for (let i = 0; i < 10; i++) {
+        const a = t * 1.8 + (i / 10) * TWO_PI;
+        const bx = hx + Math.cos(a) * rad * 0.48;
+        const by = hy + Math.sin(a) * rad;
+        ctx.beginPath();
+        ctx.arc(bx, by, (2.2 + flash * 1.2) * s, 0, TWO_PI);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _renderGlassAlgae(ctx, spots, w, h, t) {
+      const s = this.viewScale;
+      ctx.save();
+      for (let i = 0; i < spots.length; i++) {
+        const sp = spots[i];
+        if (!sp) continue;
+        const x = sp.nx * w;
+        const y = sp.ny * h;
+        const r = (sp.r || 28) * s;
+        ctx.globalAlpha = 0.26 + 0.04 * Math.sin(t * 1.2 + i);
+        ctx.fillStyle = '#365314';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TWO_PI);
+        ctx.arc(x + r * 0.45, y - r * 0.2, r * 0.68, 0, TWO_PI);
+        ctx.arc(x - r * 0.42, y + r * 0.25, r * 0.62, 0, TWO_PI);
+        ctx.fill();
+
+        ctx.fillStyle = '#65a30d';
+        ctx.globalAlpha = 0.16;
+        ctx.beginPath();
+        ctx.arc(x - r * 0.15, y - r * 0.1, r * 0.52, 0, TWO_PI);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _renderLaserPointers(ctx, players, w, h, t) {
+      const dots = [];
+      if (this._localLaser.active) {
+        dots.push({ nx: this._localLaser.nx, ny: this._localLaser.ny });
+      }
+      if (players) {
+        const pVals = Object.values(players);
+        for (let i = 0; i < pVals.length; i++) {
+          const p = pVals[i];
+          if (p && p.online && p.cursor && p.cursor.active && p.cursor.laserActive) {
+            dots.push({ nx: p.cursor.nx, ny: p.cursor.ny });
+          }
+        }
+      }
+      if (dots.length === 0) return;
+
+      const s = this.viewScale;
+      for (let i = 0; i < dots.length; i++) {
+        const x = dots[i].nx * w;
+        const y = dots[i].ny * h;
+        const pulse = 5.5 + Math.sin(t * 14) * 1.5;
+        this._drawGlow('#f43f5e', x, y, 28 * s, 0.78);
+
+        ctx.save();
+        ctx.fillStyle = '#ffe4e6';
+        ctx.beginPath();
+        ctx.arc(x, y, pulse * s, 0, TWO_PI);
+        ctx.fill();
+        ctx.strokeStyle = '#fb7185';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(x, y, (pulse + 4) * s, 0, TWO_PI);
+        ctx.stroke();
+        ctx.restore();
       }
     }
 
@@ -2809,13 +3121,13 @@
         return;
       }
 
-      if (sid === 'clownfish_nemo' || sid === 'corydoras_panda' || sid === 'puffer_golden') {
+      if (sid === 'clownfish_nemo' || sid === 'corydoras_panda' || sid === 'puffer_golden' || sid === 'pleco_cleaner') {
         const bx = rig.dx[1];
         const by = rig.dy[1];
-        const tipX = rig.dx[2] + rig.dnx[2] * bodyLen * 0.22;
-        const tipY = rig.dy[2] + rig.dny[2] * bodyLen * 0.22;
+        const tipX = rig.dx[2] + rig.dnx[2] * bodyLen * (sid === 'pleco_cleaner' ? 0.34 : 0.22);
+        const tipY = rig.dy[2] + rig.dny[2] * bodyLen * (sid === 'pleco_cleaner' ? 0.34 : 0.22);
         const dFill = sid === 'corydoras_panda' ? '#1e293b' : finColor;
-        this._drawFlowingFin(ctx, bx, by, tipX, tipY, rig.dx[2] + rig.dnx[2] * bodyLen * 0.26, rig.dy[2] + rig.dny[2] * bodyLen * 0.26, tipX, tipY, rig.dx[3], rig.dy[3], dFill, 3, rayColor);
+        this._drawFlowingFin(ctx, bx, by, tipX, tipY, rig.dx[2] + rig.dnx[2] * bodyLen * 0.28, rig.dy[2] + rig.dny[2] * bodyLen * 0.28, tipX, tipY, rig.dx[sid === 'pleco_cleaner' ? 4 : 3], rig.dy[sid === 'pleco_cleaner' ? 4 : 3], dFill, 4, rayColor);
         return;
       }
 
@@ -3034,6 +3346,16 @@
           }
           ctx.stroke();
         }
+      } else if (sid === 'pleco_cleaner') {
+        // Golden-amber spotted armored pleco bands
+        ctx.fillStyle = rgbaStr(pal.secondary || '#78350f', 0.62);
+        for (let s = 0; s < 7; s++) {
+          const j = 1 + (s % (N - 2));
+          const lat = (s % 2 === 0 ? 0.05 : -0.05) * bodyLen;
+          ctx.beginPath();
+          ctx.arc(rig.rx[j] + rig.dnx[j] * lat, rig.ry[j] + rig.dny[j] * lat, bodyLen * 0.032, 0, TWO_PI);
+          ctx.fill();
+        }
       } else if (sid === 'lionfish_royal') {
         // Dramatic crimson & cream vertical zebra stripes
         const stripes = [0, 1, 2, 3, 4];
@@ -3168,7 +3490,7 @@
           ctx.arc(wx - wr * 0.25, wy - wr * 0.25, wr * 0.35, 0, TWO_PI);
           ctx.fill();
         }
-      } else if (sid === 'koi_kohaku' || sid === 'koi_tancho' || sid === 'corydoras_panda') {
+      } else if (sid === 'koi_kohaku' || sid === 'koi_tancho' || sid === 'corydoras_panda' || sid === 'pleco_cleaner') {
         // Subtle twin whisker barbels
         ctx.strokeStyle = rgbaStr(pal.secondary, 0.72);
         ctx.lineWidth = 1.1;

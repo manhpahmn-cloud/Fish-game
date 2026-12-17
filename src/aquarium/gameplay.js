@@ -71,6 +71,7 @@
     ];
 
     const fishes = {};
+    const encyclopedia = {};
     for (let i = 0; i < starterSpecs.length; i++) {
       const s = starterSpecs[i];
       const fish = createFishRecord(s.speciesId, s.name, 'Khởi Tạo', {
@@ -83,6 +84,16 @@
         happiness: 85
       });
       fishes[fish.id] = fish;
+      const spDef = Aquarium.SPECIES && Aquarium.SPECIES[s.speciesId];
+      encyclopedia[s.speciesId] = {
+        key: s.speciesId,
+        name: spDef ? spDef.name : s.name,
+        speciesId: s.speciesId,
+        customSpec: null,
+        count: 1,
+        maxGrowth: s.growth,
+        firstSeenAt: Date.now()
+      };
     }
 
     return {
@@ -117,7 +128,20 @@
         claimed: {}
       },
       unlockedMythics: [],
-      aiFreeCredits: 1
+      aiFreeCredits: 1,
+      care: {
+        algaeSpots: [
+          { id: 'alg_1', nx: 0.14, ny: 0.34, r: 26 },
+          { id: 'alg_2', nx: 0.86, ny: 0.48, r: 30 }
+        ],
+        aeratorOn: true,
+        bubbleHoopOn: false,
+        musicBoxOn: false,
+        relics: [],
+        chestOpenUntil: 0
+      },
+      encyclopedia: encyclopedia,
+      pomodoro: null
     };
   }
 
@@ -172,6 +196,10 @@
       this._lastEventSpawnAt = Date.now() - 45000;
       this._lastRainDropAt = 0;
       this._lastSynergyChimeAt = 0;
+      this._lastAlgaeSpawnAt = Date.now();
+      this._lastChestRewardAt = 0;
+      this._pointerDown = false;
+      this._lastEncyclopediaSig = '';
       this._previewState = starterStateFactory('PREVIEW', 'demo');
 
       this.mp = new Aquarium.Multiplayer({
@@ -213,7 +241,15 @@
         onAskAI: (q, focusFishId) => this.askAI(q, focusFishId),
         onUpdateFishMeta: (fishId, patch) => this.updateFishMeta(fishId, patch),
         onClaimQuest: (questId) => this.claimQuest(questId),
-        onTriggerEvent: (type) => this.triggerWorldEvent(type)
+        onTriggerEvent: (type) => this.triggerWorldEvent(type),
+        onToggleAerator: () => this.toggleAerator(),
+        onToggleBubbleHoop: () => this.toggleBubbleHoop(),
+        onToggleMusicBox: () => this.toggleMusicBox(),
+        onBuyRelic: (relicId) => this.buyRelic(relicId),
+        onStartPomodoro: (mins) => this.startPomodoro(mins),
+        onStopPomodoro: () => this.stopPomodoro(),
+        onSetAudioChannel: (ch, val) => this.setAudioChannel(ch, val),
+        onSummonFromEncyclopedia: (key) => this.summonFromEncyclopedia(key)
       });
     }
 
@@ -242,11 +278,21 @@
         this.localCursor.ny = norm.ny;
         this.localCursor.active = true;
 
+        const isLaser = this.clickMode === 'laser';
+        if (this.art && typeof this.art.setLocalLaser === 'function') {
+          this.art.setLocalLaser(norm.nx, norm.ny, this.joined && isLaser);
+        }
         if (this.joined) {
-          this.mp.sendCursor(norm.nx, norm.ny, true);
+          this.mp.sendCursor(norm.nx, norm.ny, true, isLaser);
         }
 
         const state = this._getActiveState();
+        if (this.joined && this.clickMode === 'sponge' && this._pointerDown && state) {
+          const algId = this.art.hitTestAlgae ? this.art.hitTestAlgae(norm.nx, norm.ny, state) : null;
+          if (algId) {
+            this._scrubAlgae(algId, norm.nx, norm.ny);
+          }
+        }
         if (this._draggingCoralId && state) {
           this._coralDragMoved = true;
           state.environment = state.environment || { coralPositions: {} };
@@ -281,8 +327,14 @@
 
       this._onPointerDown = (e) => {
         if (!this.joined) return;
+        this._pointerDown = true;
         const norm = this.art.screenToNorm(e.clientX, e.clientY);
         const state = this._getActiveState();
+        if (this.clickMode === 'sponge') {
+          const algId = this.art.hitTestAlgae ? this.art.hitTestAlgae(norm.nx, norm.ny, state) : null;
+          if (algId) this._scrubAlgae(algId, norm.nx, norm.ny);
+          return;
+        }
         if (norm.ny > 0.72 && !this.art.hitTestDrop(norm.nx, norm.ny) && !this.art.hitTestEgg(norm.nx, norm.ny, state)) {
           const cid = this.art.hitTestCoral(norm.nx, norm.ny, state);
           if (cid) {
@@ -294,6 +346,7 @@
       };
 
       this._onPointerUp = () => {
+        this._pointerDown = false;
         if (!this._draggingCoralId) return;
         const cid = this._draggingCoralId;
         this._draggingCoralId = null;
@@ -319,9 +372,13 @@
       };
 
       this._onPointerLeave = () => {
+        this._pointerDown = false;
         this.localCursor.active = false;
+        if (this.art && typeof this.art.setLocalLaser === 'function') {
+          this.art.setLocalLaser(0.5, 0.5, false);
+        }
         if (this.joined) {
-          this.mp.sendCursor(this.localCursor.nx, this.localCursor.ny, false);
+          this.mp.sendCursor(this.localCursor.nx, this.localCursor.ny, false, false);
         }
         if (this.ui && typeof this.ui.hideFishTooltip === 'function') {
           this.ui.hideFishTooltip();
@@ -600,6 +657,7 @@
       });
 
       if (ok) {
+        this.mp.recordEncyclopedia(newFish);
         if (this.audio && typeof this.audio.playPurchase === 'function') this.audio.playPurchase();
         this.art.spawnSparkle(newFish.nx, newFish.ny, (spec.palette && spec.palette.glow) || '#a78bfa', 22);
         this.art.spawnFloatingText(newFish.nx, Math.max(0.12, newFish.ny - 0.05), '✨ ' + newFish.name, '#e0f2fe');
@@ -755,6 +813,7 @@
         this._getLocalPlayerName()
       );
       if (ok) {
+        this.mp.recordEncyclopedia(newFish);
         if (this.audio && typeof this.audio.playPurchase === 'function') this.audio.playPurchase();
         if (this.ui && typeof this.ui.showToast === 'function') {
           this.ui.showToast('🎯 Nhận thưởng +' + qDef.rewardCoins + ' Xu, +' + qDef.rewardPearls + ' Ngọc!', 'success');
@@ -812,6 +871,146 @@
       if (this.audio && typeof this.audio.playEventStart === 'function') this.audio.playEventStart();
     }
 
+    _scrubAlgae(algId, nx, ny) {
+      if (!this.joined || !algId) return;
+      const ok = this.mp.cleanAlgaeSpot(algId, this.mp.getLocalPlayerId(), this._getLocalPlayerName());
+      if (ok) {
+        this.art.spawnSparkle(nx, ny, '#86efac', 10);
+        this.art.spawnFloatingText(nx, ny, '+8 Xu 🧽', '#bef264');
+        if (this.audio && typeof this.audio.playScrub === 'function') this.audio.playScrub();
+        this._refreshHud(true);
+      }
+    }
+
+    toggleAerator() {
+      if (!this.joined) return;
+      const state = this.mp.getState();
+      const next = !(state && state.care ? state.care.aeratorOn !== false : true);
+      this.mp.updateCare({ aeratorOn: next });
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast(next ? '💨 Đã bật Máy Sục Khí Oxy!' : 'Đã tắt Máy Sục Khí', 'info');
+      }
+    }
+
+    toggleBubbleHoop() {
+      if (!this.joined) return;
+      const state = this.mp.getState();
+      const next = !(state && state.care && state.care.bubbleHoopOn);
+      this.mp.updateCare({ bubbleHoopOn: next });
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast(next ? '⭕ Đã thả Vòng Bong Bóng! Cá sẽ bơi qua nhào lộn!' : 'Đã thu Vòng Bong Bóng', 'info');
+      }
+    }
+
+    toggleMusicBox() {
+      if (!this.joined) return;
+      const state = this.mp.getState();
+      const next = !(state && state.care && state.care.musicBoxOn);
+      this.mp.updateCare({ musicBoxOn: next });
+      if (this.audio && typeof this.audio.setMusicBox === 'function') {
+        this.audio.setMusicBox(next);
+      }
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast(next ? '🎵 Đã bật Hộp Nhạc Đại Dương! Đàn cá đang xoay vòng nhảy múa!' : 'Đã tắt Hộp Nhạc', 'info');
+      }
+    }
+
+    buyRelic(relicId) {
+      if (!this.joined) return;
+      const rDef = Aquarium.RELICS && Aquarium.RELICS[relicId];
+      const state = this.mp.getState();
+      if (!rDef || !state) return;
+      const owned = state.care && Array.isArray(state.care.relics) && state.care.relics.includes(relicId);
+      if (owned) return;
+      if ((state.pool.coins || 0) < (rDef.priceCoins || 0) || (state.pool.pearls || 0) < (rDef.pricePearls || 0)) {
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('Quỹ chung chưa đủ Xu hoặc Ngọc trai!', 'warn');
+        }
+        return;
+      }
+      const ok = this.mp.buyRelic(relicId, rDef.priceCoins || 0, rDef.pricePearls || 0, this._getLocalPlayerName());
+      if (ok) {
+        if (this.audio && typeof this.audio.playPurchase === 'function') this.audio.playPurchase();
+        this.art.spawnSparkle(rDef.anchorX || 0.5, 0.85, rDef.color || '#fbbf24', 20);
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('⚓ Đã đặt ' + rDef.name + '!', 'success');
+        }
+        this._handleStateChange(this.mp.getState(), true);
+      }
+    }
+
+    startPomodoro(minutes) {
+      if (!this.joined) return;
+      const mins = Math.max(1, Math.min(60, Number(minutes) || 25));
+      const now = Date.now();
+      this.mp.setPomodoro({
+        active: true,
+        durationMin: mins,
+        endsAt: now + mins * 60000,
+        startedBy: this._getLocalPlayerName()
+      });
+      this.mp.sendChat('🍅 ' + this._getLocalPlayerName() + ' đã bật Đồng Hồ Tập Trung Co-op (' + mins + ' phút)!', true);
+      if (this.audio && typeof this.audio.playEventStart === 'function') this.audio.playEventStart();
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast('🍅 Bắt đầu phiên tập trung ' + mins + ' phút cùng cả phòng!', 'success');
+      }
+    }
+
+    stopPomodoro() {
+      if (!this.joined) return;
+      this.mp.setPomodoro(null);
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast('Đã dừng Đồng Hồ Tập Trung', 'info');
+      }
+    }
+
+    setAudioChannel(channel, value) {
+      if (this.audio && typeof this.audio.setChannelVolume === 'function') {
+        this.audio.setChannelVolume(channel, value);
+      }
+    }
+
+    summonFromEncyclopedia(entryKey) {
+      if (!this.joined || !entryKey) return false;
+      const state = this.mp.getState();
+      const entry = state && state.encyclopedia && state.encyclopedia[entryKey];
+      if (!entry) return false;
+
+      if (entry.customSpec) {
+        if ((state.pool.coins || 0) < 110 || (state.pool.pearls || 0) < 1) {
+          if (this.ui && typeof this.ui.showToast === 'function') {
+            this.ui.showToast('Cần 110 Xu & 1 Ngọc để triệu hồi lại ' + entry.name + '!', 'warn');
+          }
+          return false;
+        }
+        const baby = createFishRecord(entry.speciesId || 'betta_halfmoon', entry.name, this._getLocalPlayerName(), {
+          growth: 0.88,
+          vibrancy: 0.90,
+          hunger: 90,
+          happiness: 95
+        });
+        baby.customSpec = entry.customSpec;
+        baby.backstory = entry.customSpec.backstory || '';
+        const ok = this.mp.applyPurchase({
+          costCoins: 110,
+          costPearls: 1,
+          newFish: baby,
+          buyerName: this._getLocalPlayerName()
+        });
+        if (ok) {
+          this.mp.recordEncyclopedia(baby);
+          if (this.audio && typeof this.audio.playPurchase === 'function') this.audio.playPurchase();
+          this.art.spawnSparkle(baby.nx, baby.ny, '#a78bfa', 18);
+          if (this.ui && typeof this.ui.showToast === 'function') {
+            this.ui.showToast('📖 Đã triệu hồi lại ' + baby.name + '!', 'success');
+          }
+        }
+        return ok;
+      }
+      this.buyFish(entry.speciesId);
+      return true;
+    }
+
     buyFish(speciesId) {
       if (!this.joined) return;
       const spec = Aquarium.SPECIES && Aquarium.SPECIES[speciesId];
@@ -852,6 +1051,7 @@
       });
 
       if (ok) {
+        this.mp.recordEncyclopedia(newFish);
         if (this.audio && typeof this.audio.playPurchase === 'function') {
           this.audio.playPurchase();
         }
@@ -984,6 +1184,37 @@
         this.art.spawnSparkle(nx, ny, '#f9a8d4', 10);
         this.art.spawnFloatingText(nx, Math.max(0.12, ny - 0.04), '⚡ Ấp nhanh!', '#fbcfe8');
         if (this.audio && typeof this.audio.playPearl === 'function') this.audio.playPearl();
+        return;
+      }
+
+      // 0c. Priority: Sponge cleans algae spot
+      if (this.clickMode === 'sponge') {
+        const algId = this.art.hitTestAlgae ? this.art.hitTestAlgae(nx, ny, state) : null;
+        if (algId) {
+          this._scrubAlgae(algId, nx, ny);
+        }
+        return;
+      }
+
+      // 0d. Priority: Click Treasure Chest relic
+      const relicId = this.art.hitTestRelic ? this.art.hitTestRelic(nx, ny, state) : null;
+      if (relicId === 'treasure_chest') {
+        const now = Date.now();
+        this.mp.updateCare({ chestOpenUntil: now + 5000 });
+        if (this.audio && typeof this.audio.playChestOpen === 'function') this.audio.playChestOpen();
+        this.art.spawnSparkle(nx, ny, '#fde047', 16);
+        if (now - this._lastChestRewardAt > 15000) {
+          this._lastChestRewardAt = now;
+          this.mp.spawnDrop({
+            id: makeId('drop'),
+            kind: 'coin',
+            value: 20,
+            nx: clamp(nx, 0.12, 0.88),
+            ny: 0.78,
+            createdAt: now,
+            collectedBy: null
+          });
+        }
         return;
       }
 
@@ -1230,6 +1461,18 @@
         }
       }
 
+      const encSig = JSON.stringify(state.encyclopedia || {});
+      if (force || encSig !== this._lastEncyclopediaSig) {
+        this._lastEncyclopediaSig = encSig;
+        if (typeof this.ui.renderEncyclopedia === 'function') {
+          this.ui.renderEncyclopedia(state);
+        }
+      }
+
+      if (this.audio && typeof this.audio.setMusicBox === 'function') {
+        this.audio.setMusicBox(Boolean(state.care && state.care.musicBoxOn));
+      }
+
       const players = state.players || {};
       const pKeys = Object.keys(players).sort();
       let playersSig = '';
@@ -1326,7 +1569,12 @@
         const nightFactor = this.art ? (this.art._nightFactor || 0) : 0;
         const coralPosMap = (state.environment && state.environment.coralPositions) || {};
         const CORALS = Aquarium.CORALS || {};
+        const care = state.care || {};
+        const algaeSpots = Array.isArray(care.algaeSpots) ? care.algaeSpots : [];
         const activePlayers = state.players ? Object.values(state.players).filter((pl) => pl && pl.online && pl.cursor && pl.cursor.active) : [];
+        const activeLaser = (this.art && this.art._localLaser && this.art._localLaser.active)
+          ? this.art._localLaser
+          : ((activePlayers.find((pl) => pl.cursor && pl.cursor.laserActive) || {}).cursor || null);
 
         for (let i = 0; i < fishIds.length; i++) {
           const fish = fishes[fishIds[i]];
@@ -1338,15 +1586,34 @@
             fish.puffTimer = Math.max(0, fish.puffTimer - dt);
           }
 
-          // Gentle stat decay & energy lifecycle
+          // Gentle stat decay & energy lifecycle (aerator boosts recovery)
           fish.hunger = Math.max(15, (fish.hunger !== undefined ? fish.hunger : 80) - 0.45 * dt);
           const happyDecay = bonuses.hasMoonAnemone ? 0.12 : 0.25;
           fish.happiness = Math.max(35, (fish.happiness !== undefined ? fish.happiness : 85) - happyDecay * dt);
           if (fish.energy === undefined) fish.energy = 85;
+          const nearAerator = care.aeratorOn !== false && Math.abs((fish.nx || 0.5) - 0.14) < 0.09;
           if (fish.behavior === 'sleeping') {
             fish.energy = Math.min(100, fish.energy + 6.5 * dt);
+          } else if (nearAerator) {
+            fish.energy = Math.min(100, fish.energy + 3.0 * dt);
           } else {
             fish.energy = Math.max(10, fish.energy - 0.55 * dt);
+          }
+
+          // Bubble Hoop stunt check
+          if (care.bubbleHoopOn && now >= (fish._hoopCooldownUntil || 0)) {
+            const hd = Math.hypot((fish.nx || 0.5) - 0.50, (fish.ny || 0.5) - 0.40);
+            if (hd < 0.045) {
+              fish._hoopCooldownUntil = now + 8000;
+              fish.happiness = Math.min(100, (fish.happiness || 85) + 10);
+              this.art.triggerFishWiggle(fish.id);
+              if (typeof this.art.triggerHoopFlash === 'function') this.art.triggerHoopFlash();
+              if (this.audio && typeof this.audio.playHoop === 'function') this.audio.playHoop();
+              if (this.joined) {
+                this.mp.addPoolBonus(6, 0);
+                this.art.spawnFloatingText(0.50, 0.34, '⭕ +6 Xu!', '#67e8f9');
+              }
+            }
           }
 
           // Natural mouth breathing bubbles
@@ -1409,6 +1676,29 @@
           } else if (fish.puffTimer > 0) {
             fish.behavior = 'puffed';
             speedMult = 0.45;
+          } else if (activeLaser && Math.hypot(activeLaser.nx - fish.nx, activeLaser.ny - fish.ny) < 0.48) {
+            fish.behavior = 'laser_chase';
+            fish.targetNx = clamp(activeLaser.nx, 0.06, 0.94);
+            fish.targetNy = clamp(activeLaser.ny, 0.12, 0.84);
+            speedMult = 1.68;
+          } else if (care.musicBoxOn) {
+            fish.behavior = 'dancing';
+            const orbitAng = (now * 0.0012) + (i * 1.15);
+            const orbitR = 0.14 + (i % 3) * 0.065;
+            fish.targetNx = clamp(0.50 + Math.cos(orbitAng) * orbitR, 0.10, 0.90);
+            fish.targetNy = clamp(0.46 + Math.sin(orbitAng) * orbitR * 0.58, 0.18, 0.78);
+            speedMult = 1.05;
+          } else if (fish.speciesId === 'pleco_cleaner' && algaeSpots.length > 0) {
+            const spot = algaeSpots[0];
+            fish.behavior = 'cleaning';
+            fish.targetNx = spot.nx;
+            fish.targetNy = spot.ny;
+            speedMult = 1.35;
+            if (Math.hypot(spot.nx - fish.nx, spot.ny - fish.ny) < 0.045) {
+              this.mp.cleanAlgaeSpot(spot.id, null, fish.name);
+              this.art.spawnSparkle(spot.nx, spot.ny, '#bef264', 8);
+              this.art.spawnFloatingText(spot.nx, spot.ny, '🧽 Sạch bóng! +8 Xu', '#bef264');
+            }
           } else {
             // Natural Living Ecosystem AI when no food is present
             const wantsSleep = (nightFactor > 0.58 && (fish.seed % 10) > 2) || fish.energy < 20;
@@ -1747,11 +2037,37 @@
             baby.customSpec = spec;
             baby.backstory = spec.backstory || '';
             this.mp.hatchEgg(eggIds[i], baby);
+            this.mp.recordEncyclopedia(baby);
             this.mp.recordQuestMetric('eventsOrBreeds', 1);
             this.art.spawnSparkle(baby.nx, baby.ny, (spec.palette && spec.palette.glow) || '#fde047', 24);
             this.art.spawnFloatingText(baby.nx, 0.74, '🐣 Nở bé ' + baby.name + '!', '#fde047');
             if (this.audio && typeof this.audio.playHatch === 'function') this.audio.playHatch();
           }
+        }
+      }
+
+      // 1b. Glass Algae gentle growth & Co-op Pomodoro completion (always runs even when no worldEvent is active)
+      const care = state.care || {};
+      const spots = Array.isArray(care.algaeSpots) ? care.algaeSpots : [];
+      if (spots.length < 8 && now - this._lastAlgaeSpawnAt > 36000) {
+        this._lastAlgaeSpawnAt = now;
+        const nextSpots = spots.concat([{
+          id: makeId('alg'),
+          nx: 0.08 + Math.random() * 0.84,
+          ny: 0.16 + Math.random() * 0.62,
+          r: 24 + Math.random() * 14
+        }]);
+        this.mp.updateCare({ algaeSpots: nextSpots });
+      }
+
+      if (state.pomodoro && state.pomodoro.active && now >= state.pomodoro.endsAt) {
+        const mins = state.pomodoro.durationMin || 25;
+        this.mp.setPomodoro(null);
+        this.mp.addPoolBonus(150, 3);
+        this.mp.sendChat('🍅 Hoàn thành phiên tập trung ' + mins + ' phút! Cả phòng nhận Rương Ngọc Trai (+150 Xu, +3 Ngọc)!', true);
+        if (this.audio && typeof this.audio.playPomodoroDone === 'function') this.audio.playPomodoroDone();
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('🍅 Tập trung hoàn tất! +150 Xu & +3 Ngọc cho Quỹ chung!', 'success');
         }
       }
 

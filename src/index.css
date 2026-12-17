@@ -1404,3 +1404,82 @@ body.mode-heart #aquarium-canvas {
   from { opacity: 0.85; }
   to { opacity: 0; }
 }
+
+/* ==========================================================================
+   Studio Popover (Toys, Pomodoro, Sound Mixer), Level Card & Cursors
+   ========================================================================== */
+body.mode-sponge #aquarium-canvas {
+  cursor: cell;
+}
+
+body.mode-laser #aquarium-canvas {
+  cursor: none;
+}
+
+.pomo-pill {
+  position: fixed;
+  top: 64px;
+  right: 18px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(24, 12, 36, 0.72);
+  color: #fecdd3;
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: auto;
+  z-index: 24;
+}
+
+.studio-popover {
+  position: fixed;
+  top: 64px;
+  right: 14px;
+  width: min(310px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  pointer-events: auto;
+  z-index: 36;
+  animation: toastIn 180ms ease;
+}
+
+.studio-section-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-cyan-soft);
+  margin-bottom: 6px;
+}
+
+.studio-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-btn-row .glass-btn {
+  flex: 1 1 auto;
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
+
+.mixer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.mixer-row input[type='range'] {
+  width: 135px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.level-card {
+  margin-bottom: 10px;
+  border-color: rgba(251, 191, 36, 0.38);
+  background: rgba(15, 28, 48, 0.72);
+}

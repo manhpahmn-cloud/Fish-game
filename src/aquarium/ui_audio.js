@@ -10,12 +10,17 @@
     let ctx = null;
     let masterGain = null;
     let ambientGain = null;
+    let bubbleGain = null;
+    let chimeGain = null;
     let ambientNodes = [];
     let shimmerTimer = null;
+    let musicBoxTimer = null;
+    let musicBoxStep = 0;
     let noiseBuffer = null;
 
     let muted = false;
     let volume = 0.65;
+    const channelVols = { ambient: 0.85, bubble: 0.9, chime: 0.9 };
     let ambientWanted = false;
     let ambientActive = false;
 
@@ -32,6 +37,14 @@
         masterGain = ctx.createGain();
         masterGain.gain.value = muted ? 0 : volume;
         masterGain.connect(ctx.destination);
+
+        bubbleGain = ctx.createGain();
+        bubbleGain.gain.value = channelVols.bubble;
+        bubbleGain.connect(masterGain);
+
+        chimeGain = ctx.createGain();
+        chimeGain.gain.value = channelVols.chime;
+        chimeGain.connect(masterGain);
       } catch (_) {
         ctx = null;
         masterGain = null;
@@ -86,7 +99,7 @@
         const now = ctx.currentTime;
         ambientGain = ctx.createGain();
         ambientGain.gain.setValueAtTime(0.0001, now);
-        ambientGain.gain.linearRampToValueAtTime(0.85, now + 1.4);
+        ambientGain.gain.linearRampToValueAtTime(channelVols.ambient, now + 1.4);
         ambientGain.connect(masterGain);
 
         const droneFilter = ctx.createBiquadFilter();
@@ -246,10 +259,142 @@
           gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
 
           osc.connect(gain);
-          gain.connect(masterGain);
+          gain.connect(bubbleGain || masterGain);
           osc.start(now);
           osc.stop(now + 0.17);
         } catch (_) {}
+      },
+
+      setChannelVolume: function (ch, v) {
+        const val = Math.max(0, Math.min(1, Number(v) || 0));
+        if (ch === 'ambient' || ch === 'bubble' || ch === 'chime') {
+          channelVols[ch] = val;
+        }
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        if (ch === 'ambient' && ambientGain) ambientGain.gain.setTargetAtTime(val, now, 0.04);
+        else if (ch === 'bubble' && bubbleGain) bubbleGain.gain.setTargetAtTime(val, now, 0.04);
+        else if (ch === 'chime' && chimeGain) chimeGain.gain.setTargetAtTime(val, now, 0.04);
+      },
+
+      getChannelVolumes: function () {
+        return Object.assign({}, channelVols);
+      },
+
+      playScrub: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          if (!noiseBuffer) noiseBuffer = createBrownNoiseBuffer(ctx, 1);
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'highpass';
+          filter.frequency.setValueAtTime(1400, now);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.14, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+          src.connect(filter);
+          filter.connect(g);
+          g.connect(bubbleGain || masterGain);
+          src.start(now);
+          src.stop(now + 0.1);
+        } catch (_) {}
+      },
+
+      playHoop: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          [587.33, 880, 1174.66].forEach(function (f, i) {
+            const t = now + i * 0.04;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.11, t + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+            osc.connect(g);
+            g.connect(chimeGain || masterGain);
+            osc.start(t);
+            osc.stop(t + 0.36);
+          });
+        } catch (_) {}
+      },
+
+      playChestOpen: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          [392, 523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+            const t = now + i * 0.06;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.12, t + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+            osc.connect(g);
+            g.connect(chimeGain || masterGain);
+            osc.start(t);
+            osc.stop(t + 0.44);
+          });
+        } catch (_) {}
+      },
+
+      playPomodoroDone: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach(function (f, i) {
+            const t = now + i * 0.1;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.13, t + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+            osc.connect(g);
+            g.connect(chimeGain || masterGain);
+            osc.start(t);
+            osc.stop(t + 0.78);
+          });
+        } catch (_) {}
+      },
+
+      setMusicBox: function (enabled) {
+        const want = Boolean(enabled);
+        if (!want) {
+          if (musicBoxTimer) {
+            clearInterval(musicBoxTimer);
+            musicBoxTimer = null;
+          }
+          return;
+        }
+        if (musicBoxTimer) return;
+        const notes = [523.25, 659.25, 783.99, 1046.5, 880, 659.25, 587.33, 783.99];
+        musicBoxTimer = setInterval(function () {
+          if (!canPlay() || ctx.state === 'suspended') return;
+          try {
+            const now = ctx.currentTime;
+            const f = notes[musicBoxStep % notes.length];
+            musicBoxStep++;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.055, now + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+            osc.connect(g);
+            g.connect(chimeGain || masterGain);
+            osc.start(now);
+            osc.stop(now + 0.58);
+          } catch (_) {}
+        }, 620);
       },
 
       playFoodDrop: function () {
@@ -784,14 +929,35 @@
         '      <button id="aq-btn-mute" type="button" class="glass-btn btn-icon active" title="Tắt âm thanh">🔊</button>',
         '      <button id="aq-btn-time" type="button" class="glass-btn btn-icon" title="Đổi ánh sáng Ngày/Đêm">🌓</button>',
         '      <button id="aq-btn-photo" type="button" class="glass-btn btn-icon" title="Chụp ảnh kỷ niệm thủy cung">📸</button>',
+        '      <button id="aq-btn-studio" type="button" class="glass-btn btn-icon" title="Đồ chơi, Tập trung Pomodoro & Trộn âm thanh">🎛️</button>',
         '      <button id="aq-btn-bots" type="button" class="glass-btn active" title="Bật/Tắt bạn AI đồng hành">🤖 <span class="btn-label-hide-sm">Bạn AI</span></button>',
         '      <button id="aq-btn-shop" type="button" class="glass-btn">🛒 <span class="btn-label-hide-sm">Cửa Hàng</span></button>',
-        '      <button id="aq-btn-lb" type="button" class="glass-btn">🏆 <span class="btn-label-hide-sm">Bảng & NV</span></button>',
+        '      <button id="aq-btn-lb" type="button" class="glass-btn">🏆 <span class="btn-label-hide-sm">Bảng & ST</span></button>',
         '      <button id="aq-btn-zen" type="button" class="glass-btn btn-icon" title="Chế độ Zen (ẩn HUD)">🧘</button>',
         '      <button id="aq-btn-leave" type="button" class="glass-btn btn-danger" title="Rời phòng">🚪 <span class="btn-label-hide-sm">Rời</span></button>',
         '    </div>',
         '  </header>',
         '  <div id="aq-event-banner" class="event-banner glass-panel hidden"></div>',
+        '  <div id="aq-pomo-pill" class="pomo-pill glass-panel hidden"></div>',
+        '  <div id="aq-studio-popover" class="studio-popover glass-panel hidden">',
+        '    <div class="studio-section-title">🎮 Đồ Chơi & Thiết Bị Bể</div>',
+        '    <div class="studio-btn-row">',
+        '      <button id="aq-tog-aerator" type="button" class="glass-btn active">💨 Sục Khí</button>',
+        '      <button id="aq-tog-hoop" type="button" class="glass-btn">⭕ Vòng Bóng</button>',
+        '      <button id="aq-tog-music" type="button" class="glass-btn">🎵 Hộp Nhạc</button>',
+        '    </div>',
+        '    <div class="studio-section-title" style="margin-top:10px;">🍅 Tập Trung Co-op (+150 Xu, +3 Ngọc)</div>',
+        '    <div class="studio-btn-row">',
+        '      <button type="button" class="glass-btn" data-pomo-start="25">25 phút</button>',
+        '      <button type="button" class="glass-btn" data-pomo-start="5">5 phút</button>',
+        '      <button type="button" class="glass-btn" data-pomo-start="1">1p (Test)</button>',
+        '      <button id="aq-pomo-stop" type="button" class="glass-btn btn-danger hidden">Dừng</button>',
+        '    </div>',
+        '    <div class="studio-section-title" style="margin-top:10px;">🎚️ Bảng Trộn Âm Thanh</div>',
+        '    <div class="mixer-row"><span>🌊 Nước sâu</span><input type="range" min="0" max="100" value="85" data-mix-ch="ambient"></div>',
+        '    <div class="mixer-row"><span>🫧 Bong bóng</span><input type="range" min="0" max="100" value="90" data-mix-ch="bubble"></div>',
+        '    <div class="mixer-row"><span>🔔 Chuông gió</span><input type="range" min="0" max="100" value="90" data-mix-ch="chime"></div>',
+        '  </div>',
 
         '  <footer class="bottom-hud">',
         '    <section id="aq-chat-panel" class="chat-panel glass-panel' + (chatCollapsed ? ' collapsed' : '') + '">',
@@ -814,6 +980,8 @@
         '        <button type="button" class="glass-btn active" data-click-mode="feed">🍤 Cho Ăn</button>',
         '        <button type="button" class="glass-btn" data-click-mode="ripple">🌊 Tạo Sóng</button>',
         '        <button type="button" class="glass-btn" data-click-mode="heart">💖 Thả Tim</button>',
+        '        <button type="button" class="glass-btn" data-click-mode="sponge" title="Chà sạch rêu bám kính để nhận Xu">🧽 Lau Kính</button>',
+        '        <button type="button" class="glass-btn" data-click-mode="laser" title="Rọi tia sáng dẫn đường cho đàn cá đuổi theo">🔴 Laser</button>',
         '      </div>',
         '      <span class="dock-separator"></span>',
         '      <div class="dock-group" id="aq-food-group"></div>',
@@ -858,6 +1026,7 @@
         '  <div class="shop-tabs" id="aq-lb-tabs">',
         '    <button type="button" class="shop-tab-btn active" data-lb-tab="rank">🏆 Xếp Hạng</button>',
         '    <button type="button" class="shop-tab-btn" data-lb-tab="quests">🎯 Nhiệm Vụ</button>',
+        '    <button type="button" class="shop-tab-btn" data-lb-tab="encyclopedia">📖 Sổ Tay</button>',
         '  </div>',
         '  <div id="aq-lb-content" class="drawer-content"></div>',
         '</aside>',
@@ -898,6 +1067,13 @@
         btnMute: document.getElementById('aq-btn-mute'),
         btnTime: document.getElementById('aq-btn-time'),
         btnPhoto: document.getElementById('aq-btn-photo'),
+        btnStudio: document.getElementById('aq-btn-studio'),
+        studioPopover: document.getElementById('aq-studio-popover'),
+        togAerator: document.getElementById('aq-tog-aerator'),
+        togHoop: document.getElementById('aq-tog-hoop'),
+        togMusic: document.getElementById('aq-tog-music'),
+        pomoPill: document.getElementById('aq-pomo-pill'),
+        pomoStopBtn: document.getElementById('aq-pomo-stop'),
         btnBots: document.getElementById('aq-btn-bots'),
         btnShop: document.getElementById('aq-btn-shop'),
         btnLb: document.getElementById('aq-btn-lb'),
@@ -1106,6 +1282,46 @@
         if (handlers.onCapturePhoto) handlers.onCapturePhoto();
       });
 
+      refs.btnStudio.addEventListener('click', function () {
+        AudioEngine.unlock();
+        refs.studioPopover.classList.toggle('hidden');
+        refs.btnStudio.classList.toggle('active', !refs.studioPopover.classList.contains('hidden'));
+      });
+
+      refs.togAerator.addEventListener('click', function () {
+        AudioEngine.unlock();
+        if (handlers.onToggleAerator) handlers.onToggleAerator();
+      });
+      refs.togHoop.addEventListener('click', function () {
+        AudioEngine.unlock();
+        if (handlers.onToggleBubbleHoop) handlers.onToggleBubbleHoop();
+      });
+      refs.togMusic.addEventListener('click', function () {
+        AudioEngine.unlock();
+        if (handlers.onToggleMusicBox) handlers.onToggleMusicBox();
+      });
+
+      refs.studioPopover.addEventListener('click', function (e) {
+        const pBtn = e.target.closest('[data-pomo-start]');
+        if (pBtn && handlers.onStartPomodoro) {
+          AudioEngine.unlock();
+          handlers.onStartPomodoro(Number(pBtn.getAttribute('data-pomo-start')) || 25);
+        }
+      });
+
+      refs.pomoStopBtn.addEventListener('click', function () {
+        if (handlers.onStopPomodoro) handlers.onStopPomodoro();
+      });
+
+      refs.studioPopover.addEventListener('input', function (e) {
+        const slider = e.target.closest('[data-mix-ch]');
+        if (!slider) return;
+        const ch = slider.getAttribute('data-mix-ch');
+        const val = Number(slider.value) / 100;
+        if (handlers.onSetAudioChannel) handlers.onSetAudioChannel(ch, val);
+        else AudioEngine.setChannelVolume(ch, val);
+      });
+
       refs.chatAiBtn.addEventListener('click', function () {
         AudioEngine.unlock();
         const q = (refs.chatInput.value || '').trim() || 'Tình hình thủy cung hôm nay thế nào?';
@@ -1122,15 +1338,23 @@
         });
         if (cachedState) {
           if (activeLbTab === 'quests') UIController.renderQuests(cachedState);
+          else if (activeLbTab === 'encyclopedia') UIController.renderEncyclopedia(cachedState);
           else UIController.renderLeaderboard(cachedState.players, cachedLocalPlayerId);
         }
       });
 
       refs.lbContent.addEventListener('click', function (e) {
         const btn = e.target.closest('[data-claim-quest]');
-        if (!btn || btn.disabled) return;
-        AudioEngine.unlock();
-        if (handlers.onClaimQuest) handlers.onClaimQuest(btn.getAttribute('data-claim-quest'));
+        if (btn && !btn.disabled) {
+          AudioEngine.unlock();
+          if (handlers.onClaimQuest) handlers.onClaimQuest(btn.getAttribute('data-claim-quest'));
+          return;
+        }
+        const sumBtn = e.target.closest('[data-summon-key]');
+        if (sumBtn && handlers.onSummonFromEncyclopedia) {
+          AudioEngine.unlock();
+          handlers.onSummonFromEncyclopedia(sumBtn.getAttribute('data-summon-key'));
+        }
       });
 
       refs.fishModal.addEventListener('click', function (e) {
@@ -1177,6 +1401,7 @@
           else if (kind === 'coral' && handlers.onBuyCoral) handlers.onBuyCoral(id);
           else if (kind === 'food' && handlers.onBuyFood) handlers.onBuyFood(id);
           else if (kind === 'theme' && handlers.onSelectTheme) handlers.onSelectTheme(id);
+          else if (kind === 'relic' && handlers.onBuyRelic) handlers.onBuyRelic(id);
           return;
         }
         const breedBtn = e.target.closest('[data-breed-submit]');
@@ -1382,11 +1607,32 @@
         refs.modeGroup.querySelectorAll('[data-click-mode]').forEach(function (btn) {
           btn.classList.toggle('active', btn.getAttribute('data-click-mode') === cachedClickMode);
         });
-        document.body.classList.remove('mode-feed', 'mode-ripple', 'mode-heart');
+        document.body.classList.remove('mode-feed', 'mode-ripple', 'mode-heart', 'mode-sponge', 'mode-laser');
         document.body.classList.add('mode-' + cachedClickMode);
 
         renderFoodPills(state.foodStock, cachedSelectedFoodId);
         updateMuteButtonVisual();
+
+        const care = state.care || {};
+        if (refs.togAerator) refs.togAerator.classList.toggle('active', care.aeratorOn !== false);
+        if (refs.togHoop) refs.togHoop.classList.toggle('active', Boolean(care.bubbleHoopOn));
+        if (refs.togMusic) refs.togMusic.classList.toggle('active', Boolean(care.musicBoxOn));
+
+        // Update Pomodoro pill & stop button
+        if (refs.pomoPill) {
+          const pomo = state.pomodoro;
+          if (pomo && pomo.active && pomo.endsAt > Date.now()) {
+            const rem = Math.max(0, Math.ceil((pomo.endsAt - Date.now()) / 1000));
+            const mm = String(Math.floor(rem / 60)).padStart(2, '0');
+            const ss = String(rem % 60).padStart(2, '0');
+            refs.pomoPill.textContent = '🍅 Tập trung: ' + mm + ':' + ss + ' (' + (pomo.startedBy || 'Phòng') + ')';
+            refs.pomoPill.classList.remove('hidden');
+            if (refs.pomoStopBtn) refs.pomoStopBtn.classList.remove('hidden');
+          } else {
+            refs.pomoPill.classList.add('hidden');
+            if (refs.pomoStopBtn) refs.pomoStopBtn.classList.add('hidden');
+          }
+        }
 
         // Update Time-of-Day button icon
         if (refs.btnTime) {
@@ -1417,6 +1663,7 @@
           UIController.renderShop(state);
         } else if (activeDrawer === 'leaderboard') {
           if (activeLbTab === 'quests') UIController.renderQuests(state);
+          else if (activeLbTab === 'encyclopedia') UIController.renderEncyclopedia(state);
           else UIController.renderLeaderboard(state.players, localPlayerId);
         }
       },
@@ -1618,6 +1865,26 @@
             return '<option value="' + esc(f.id) + '"' + sel + '>' + esc(f.name) + ' (' + Math.round((f.growth || 1) * 100) + '%)</option>';
           }).join('');
 
+          const RELICS = Aq.RELICS || {};
+          const ownedRelics = new Set((state.care && state.care.relics) || []);
+          const relicCards = Object.keys(RELICS).map(function (rid) {
+            const rl = RELICS[rid];
+            const isOwned = ownedRelics.has(rid);
+            const canBuy = !isOwned && coins >= (rl.priceCoins || 0) && pearls >= (rl.pricePearls || 0);
+            return (
+              '<div class="shop-card">' +
+                '<div class="shop-name-row"><span class="shop-item-name">' + esc(rl.name) + '</span>' + (isOwned ? '<span class="rarity-badge rarity-rare">Đã đặt</span>' : '') + '</div>' +
+                '<div class="shop-item-sub" style="margin:4px 0 8px;">' + esc(rl.description) + '</div>' +
+                '<div class="shop-card-bottom">' +
+                  '<div class="price-tag">' + (isOwned ? '<span class="stat-chip">Đang trang trí đáy bể</span>' : renderPriceHtml(rl.priceCoins, rl.pricePearls)) + '</div>' +
+                  (isOwned
+                    ? '<button type="button" class="glass-btn" disabled>Đã Sở Hữu</button>'
+                    : '<button type="button" class="glass-btn btn-primary" data-buy-kind="relic" data-buy-id="' + esc(rid) + '"' + (canBuy ? '' : ' disabled') + '>Đặt Xuống Bể</button>') +
+                '</div>' +
+              '</div>'
+            );
+          }).join('');
+
           const canBreed = eligible.length >= 2 && coins >= 100 && pearls >= 2;
           html =
             '<div class="shop-section-title">🧬 Phòng Lai Tạo Cá (100 Xu + 2 Ngọc)</div>' +
@@ -1635,6 +1902,8 @@
                 '<button type="button" class="glass-btn btn-primary" data-breed-submit="1"' + (canBreed ? '' : ' disabled') + '>🥚 Ấp Trứng Lai</button>' +
               '</div>' +
             '</div>' +
+            '<div class="shop-section-title" style="margin-top:10px;">⚓ Di Tích Đáy Biển</div>' +
+            relicCards +
             '<div class="shop-section-title" style="margin-top:10px;">🌊 Chủ Đề Bể Cá & Sự Kiện Co-op</div>' +
             themeCards +
             '<div class="shop-card">' +
@@ -1778,6 +2047,42 @@
         }, 220);
       },
 
+      renderEncyclopedia: function (state) {
+        if (!refs.lbContent || !state) return;
+        const enc = state.encyclopedia || {};
+        const entries = Object.values(enc);
+        const totalStd = Object.keys(Aq.SPECIES || {}).length;
+        const unlockedStd = entries.filter(function (e) { return !e.customSpec && Aq.SPECIES && Aq.SPECIES[e.speciesId]; }).length;
+
+        const cards = entries.map(function (e) {
+          const sp = Aq.SPECIES && Aq.SPECIES[e.speciesId];
+          const pal = (e.customSpec && e.customSpec.palette) || (sp && sp.palette) || { primary: '#38bdf8', secondary: '#0284c7', accent: '#fde047' };
+          const sw = 'linear-gradient(135deg, ' + pal.primary + ', ' + pal.secondary + ', ' + (pal.accent || '#fde047') + ')';
+          const tag = e.customSpec ? (e.customSpec.isHybrid ? '🧬 Cá Lai' : '✨ AI') : ((sp && sp.rarity) || 'Cá cảnh');
+          return (
+            '<div class="shop-card">' +
+              '<div class="shop-card-top">' +
+                '<div class="swatch-box" style="background:' + esc(sw) + '"></div>' +
+                '<div class="shop-info">' +
+                  '<div class="shop-name-row"><span class="shop-item-name">' + esc(e.name) + '</span><span class="rarity-badge rarity-rare">' + esc(tag) + '</span></div>' +
+                  '<div class="shop-item-sub">Đã nuôi: ' + (e.count || 1) + ' • Kỷ lục lớn: ' + Math.round((e.maxGrowth || 1) * 100) + '%</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="shop-card-bottom">' +
+                '<span class="stat-chip">' + (e.customSpec ? '110 Xu + 1 Ngọc' : 'Mua từ Sổ Tay') + '</span>' +
+                '<button type="button" class="glass-btn btn-primary" data-summon-key="' + esc(e.key) + '">✨ Triệu Hồi</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        const html = '<div class="shop-note-banner">📖 Bộ sưu tập: <strong>' + unlockedStd + '/' + totalStd + '</strong> loài chuẩn • Tổng đã ghi nhận: <strong>' + entries.length + '</strong> loài</div>' + (cards || '<div class="shop-item-sub" style="text-align:center;padding:24px;">Hãy nuôi thêm cá để mở khóa Sổ Tay!</div>');
+        if (refs.lbContent.dataset.lastHtml !== html) {
+          refs.lbContent.innerHTML = html;
+          refs.lbContent.dataset.lastHtml = html;
+        }
+      },
+
       renderLeaderboard: function (players, localPlayerId) {
         if (!refs.lbContent) return;
         const map = players || {};
@@ -1790,12 +2095,44 @@
             return sb - sa;
           });
 
-        const html = list.map(function (p, idx) {
+        // Aquarium Level XP Banner
+        const st = cachedState || {};
+        const totalScore = list.reduce(function (acc, p) { return acc + ((p.stats && p.stats.score) || 0); }, 0);
+        const xp = Math.round(
+          totalScore +
+          Object.keys(st.fishes || {}).length * 25 +
+          ((st.corals || []).length * 35) +
+          (((st.care && st.care.relics) || []).length * 45) +
+          (Object.keys((st.quests && st.quests.claimed) || {}).length * 60)
+        );
+        const levels = Aq.AQUARIUM_LEVELS || [{ level: 1, minXp: 0, title: 'Bể Thủy Sinh Mini' }];
+        let curLv = levels[0];
+        let nextLv = null;
+        for (let i = 0; i < levels.length; i++) {
+          if (xp >= levels[i].minXp) {
+            curLv = levels[i];
+            nextLv = levels[i + 1] || null;
+          }
+        }
+        const lvPct = nextLv ? Math.min(100, Math.round(((xp - curLv.minXp) / Math.max(1, nextLv.minXp - curLv.minXp)) * 100)) : 100;
+        const levelCard =
+          '<div class="shop-card level-card">' +
+            '<div class="shop-name-row"><span class="shop-item-name">🏰 Cấp ' + curLv.level + ': ' + esc(curLv.title) + '</span><span class="rarity-badge rarity-legendary">' + xp + ' XP</span></div>' +
+            '<div class="tooltip-track" style="margin-top:6px;"><div class="tooltip-fill" style="width:' + lvPct + '%"></div></div>' +
+            '<div class="shop-item-sub" style="margin-top:4px;">' + (nextLv ? ('Còn ' + (nextLv.minXp - xp) + ' XP lên ' + esc(nextLv.title)) : 'Đã đạt đẳng cấp tối đa!') + '</div>' +
+          '</div>';
+
+        const html = levelCard + (list.map(function (p, idx) {
           const rank = idx + 1;
-          const st = p.stats || { feeds: 0, collects: 0, hearts: 0, score: 0 };
+          const ps = p.stats || { feeds: 0, collects: 0, hearts: 0, cleans: 0, score: 0 };
           const isLocal = p.id === localPlayerId;
           const initial = (p.name || '?').trim().charAt(0).toUpperCase();
           const rankCls = rank <= 3 ? ' rank-' + rank : '';
+          let titleTag = 'Tập Sự';
+          if ((ps.cleans || 0) >= 3) titleTag = 'Nghệ Nhân Lau Kính';
+          else if ((ps.collects || 0) >= 5) titleTag = 'Thợ Săn Kho Báu';
+          else if ((ps.feeds || 0) >= 6) titleTag = 'Đầu Bếp Biển Cả';
+          else if ((ps.hearts || 0) >= 5) titleTag = 'Bạn Thân Của Cá';
 
           return (
             '<div class="lb-row' + (isLocal ? ' is-local' : '') + '">' +
@@ -1804,15 +2141,16 @@
               '<div class="lb-main">' +
                 '<div class="lb-name-line">' +
                   '<span>' + esc(p.name || 'Người chơi') + '</span>' +
+                  '<span class="lb-tag">' + esc(titleTag) + '</span>' +
                   (isLocal ? '<span class="lb-tag">Bạn</span>' : '') +
                   (p.isBot ? '<span class="lb-tag is-bot">Bot AI</span>' : '') +
                 '</div>' +
-                '<div class="lb-metrics">🍤 ' + (st.feeds || 0) + ' · 🪙 ' + (st.collects || 0) + ' · 💖 ' + (st.hearts || 0) + '</div>' +
+                '<div class="lb-metrics">🍤 ' + (ps.feeds || 0) + ' · 🪙 ' + (ps.collects || 0) + ' · 💖 ' + (ps.hearts || 0) + ' · 🧽 ' + (ps.cleans || 0) + '</div>' +
               '</div>' +
-              '<div class="lb-score">' + Math.floor(st.score || 0) + '<small>Điểm</small></div>' +
+              '<div class="lb-score">' + Math.floor(ps.score || 0) + '<small>Điểm</small></div>' +
             '</div>'
           );
-        }).join('') || '<div class="shop-item-sub" style="text-align:center;padding:24px;">Chưa có dữ liệu đóng góp.</div>';
+        }).join('') || '<div class="shop-item-sub" style="text-align:center;padding:24px;">Chưa có dữ liệu đóng góp.</div>');
 
         if (refs.lbContent.dataset.lastHtml !== html) {
           refs.lbContent.innerHTML = html;

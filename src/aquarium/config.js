@@ -380,6 +380,30 @@ const FIREBASE_CONFIG = {
         fin: 'rgba(244, 63, 94, 0.68)',
         glow: '#fb7185'
       }
+    },
+    pleco_cleaner: {
+      id: 'pleco_cleaner',
+      name: 'Cá Lau Kính Hoàng Kim',
+      subtitle: 'Người giữ vệ sinh cần mẫn, tự động bơi tìm và ăn rêu bám kính',
+      rarity: 'Quý hiếm',
+      priceCoins: 115,
+      pricePearls: 0,
+      baseSize: 30,
+      speed: 0.074,
+      segments: 6,
+      coinRate: 11.5,
+      pearlChance: 0.14,
+      coinValue: 18,
+      waterZone: 'bottom',
+      diet: 'bottom_feeder',
+      favoriteFood: 'sinking_wafer',
+      palette: {
+        primary: '#ca8a04',
+        secondary: '#78350f',
+        accent: '#fef08a',
+        fin: 'rgba(234, 179, 8, 0.72)',
+        glow: '#fde047'
+      }
     }
   };
 
@@ -551,7 +575,11 @@ const FIREBASE_CONFIG = {
     curious: '👀 Tò mò nhìn con trỏ của bạn',
     sheltering: '🪸 Đang lượn quanh san hô',
     sifting: '🏖️ Sục cát tìm mồi đáy',
-    puffed: '🎈 Đang phồng tròn tự vệ!'
+    puffed: '🎈 Đang phồng tròn tự vệ!',
+    cleaning: '🧽 Đang dọn rêu làm sạch kính',
+    laser_chase: '🔴 Hào hứng đuổi tia sáng Laser!',
+    dancing: '🎵 Đang nhảy múa theo Hộp Nhạc',
+    exploring: '⚓ Khám phá di tích đáy biển'
   };
 
   Aquarium.EMOTES = ['❤️', '✨', '🐟', '👏', '🫧'];
@@ -650,6 +678,44 @@ const FIREBASE_CONFIG = {
       rewardPearls: 3,
       unlocksMythic: 'moonlight_manta'
     }
+  ];
+
+  Aquarium.RELICS = {
+    treasure_chest: {
+      id: 'treasure_chest',
+      name: 'Rương Kho Báu Phun Bọt',
+      description: 'Tự động hé nắp nhả bọt khí; click trực tiếp vào rương để tìm Xu thưởng!',
+      priceCoins: 140,
+      pricePearls: 1,
+      anchorX: 0.34,
+      color: '#f59e0b'
+    },
+    torii_gate: {
+      id: 'torii_gate',
+      name: 'Cổng Torii Chìm',
+      description: 'Cổng đền đỏ son cổ kính giữa đáy hồ, nơi đàn cá thích bơi xuyên qua',
+      priceCoins: 160,
+      pricePearls: 1,
+      anchorX: 0.52,
+      color: '#ef4444'
+    },
+    sunken_ship: {
+      id: 'sunken_ship',
+      name: 'Tàu Đắm Cướp Biển Mini',
+      description: 'Con tàu gỗ huyền bí mang nét phiêu lưu đại dương sâu thẳm',
+      priceCoins: 190,
+      pricePearls: 2,
+      anchorX: 0.70,
+      color: '#92400e'
+    }
+  };
+
+  Aquarium.AQUARIUM_LEVELS = [
+    { level: 1, minXp: 0, title: 'Bể Thủy Sinh Mini' },
+    { level: 2, minXp: 180, title: 'Rạn San Hô Sống Động' },
+    { level: 3, minXp: 450, title: 'Thủy Cung Ngọc Bích' },
+    { level: 4, minXp: 850, title: 'Thánh Địa Đại Dương' },
+    { level: 5, minXp: 1400, title: 'Vương Quốc Thủy Triều' }
   ];
 })(window);
 
