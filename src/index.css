@@ -684,6 +684,29 @@ body.mode-heart #aquarium-canvas {
   background: rgba(125, 211, 252, 0.2);
 }
 
+#aq-food-group {
+  max-width: min(440px, 42vw);
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+
+#aq-food-group::-webkit-scrollbar {
+  display: none;
+}
+
+.tooltip-behavior {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #7dd3fc;
+  margin-bottom: 6px;
+}
+
+.tooltip-fill.is-energy {
+  background: linear-gradient(90deg, #38bdf8, #a78bfa);
+}
+
 .food-pill {
   display: inline-flex;
   align-items: center;

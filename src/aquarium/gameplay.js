@@ -51,6 +51,12 @@
       vibrancy: options.vibrancy !== undefined ? options.vibrancy : (0.72 + Math.random() * 0.16),
       hunger: options.hunger !== undefined ? options.hunger : 80,
       happiness: options.happiness !== undefined ? options.happiness : 88,
+      energy: options.energy !== undefined ? options.energy : (72 + Math.random() * 25),
+      behavior: options.behavior || 'cruising',
+      puffTimer: 0,
+      nextBubbleAt: Date.now() + 2500 + Math.random() * 6000,
+      nextSurfaceAt: Date.now() + 18000 + Math.random() * 22000,
+      greetCooldownUntil: 0,
       lastDropAt: Date.now() - Math.floor(Math.random() * 6000),
       ownerName: ownerName || 'Thủy Cung',
       seed: Math.random() * 1000
@@ -83,7 +89,15 @@
       roomId: roomId,
       mode: mode || 'demo',
       pool: { coins: 150, pearls: 3 },
-      foodStock: { basic: Infinity, bloodworm: 5, royal_algae: 2 },
+      foodStock: {
+        basic: Infinity,
+        floating_flakes: 6,
+        sinking_wafer: 4,
+        bloodworm: 5,
+        brine_shrimp: 3,
+        royal_algae: 2,
+        golden_nectar: 1
+      },
       corals: ['neon_staghorn'],
       fishes: fishes,
       foods: {},
@@ -1012,6 +1026,16 @@
           this.mp.sendHeart(targetFishId, nx, ny);
           this.mp.recordQuestMetric('hearts', 1);
           this.art.triggerFishWiggle(targetFishId);
+          const fObj = state.fishes && state.fishes[targetFishId];
+          if (fObj) {
+            fObj.energy = Math.min(100, (fObj.energy != null ? fObj.energy : 80) + 12);
+            if (fObj.speciesId === 'puffer_golden') {
+              fObj.puffTimer = 3.2;
+              fObj.behavior = 'puffed';
+            } else if (fObj.behavior === 'sleeping') {
+              fObj.behavior = 'cruising';
+            }
+          }
           if (this.audio && typeof this.audio.playHeart === 'function') {
             this.audio.playHeart();
           }
@@ -1119,6 +1143,12 @@
           f.vy = (f.vy || 0) + dirY * 0.12 * push;
           f.targetNx = clamp(f.nx + dirX * 0.22, 0.07, 0.93);
           f.targetNy = clamp(f.ny + dirY * 0.16, 0.15, 0.82);
+          if (f.speciesId === 'puffer_golden') {
+            f.puffTimer = 3.4;
+            f.behavior = 'puffed';
+          } else if (f.behavior === 'sleeping') {
+            f.behavior = 'cruising';
+          }
         }
       }
     }
@@ -1182,7 +1212,8 @@
       const fishCount = state.fishes ? Object.keys(state.fishes).length : 0;
       const env = state.environment || {};
       const eggsCount = state.eggs ? Object.keys(state.eggs).length : 0;
-      const shopSig = pool.coins + ':' + pool.pearls + ':' + corals.join(',') + ':' + (stock.bloodworm || 0) + ':' + (stock.royal_algae || 0) + ':' + fishCount + ':' + (env.theme || '') + ':' + eggsCount + ':' + (state.aiFreeCredits || 0) + ':' + (state.unlockedMythics || []).join(',');
+      const stockSig = Object.keys(stock).sort().map((k) => k + '=' + (stock[k] === Infinity ? 'inf' : (stock[k] || 0))).join(',');
+      const shopSig = pool.coins + ':' + pool.pearls + ':' + corals.join(',') + ':' + stockSig + ':' + fishCount + ':' + (env.theme || '') + ':' + eggsCount + ':' + (state.aiFreeCredits || 0) + ':' + (state.unlockedMythics || []).join(',');
       if (force || shopSig !== this._lastShopSig) {
         this._lastShopSig = shopSig;
         if (typeof this.ui.renderShop === 'function') {
@@ -1239,14 +1270,26 @@
       const foods = state.foods || {};
       const drops = state.drops || {};
 
-      // Visual sinking for foods & drops on all clients
+      // Physics by food buoyancy (float / fast_sink / swim / slow_sink) on all clients
       const foodIdsAll = Object.keys(foods);
       for (let i = 0; i < foodIdsAll.length; i++) {
         const id = foodIdsAll[i];
         const p = foods[id];
         if (!p) continue;
         if (!p.eaten) {
-          p.ny = Math.min(0.86, (p.ny || 0.2) + 0.030 * dt);
+          const fDef = FOODS[p.foodId] || FOODS.basic || {};
+          const buoy = fDef.buoyancy || 'slow_sink';
+          if (buoy === 'float') {
+            p.ny = Math.max(0.11, (p.ny || 0.2) - 0.045 * dt);
+            p.nx = clamp((p.nx || 0.5) + Math.sin(now * 0.0015 + i) * 0.008 * dt, 0.05, 0.95);
+          } else if (buoy === 'fast_sink') {
+            p.ny = Math.min(0.865, (p.ny || 0.2) + 0.085 * dt);
+          } else if (buoy === 'swim') {
+            p.nx = clamp((p.nx || 0.5) + Math.cos(now * 0.005 + i * 2.1) * 0.055 * dt, 0.06, 0.94);
+            p.ny = clamp((p.ny || 0.4) + Math.sin(now * 0.007 + i * 1.7) * 0.040 * dt, 0.14, 0.84);
+          } else {
+            p.ny = Math.min(0.86, (p.ny || 0.2) + 0.028 * dt);
+          }
         }
         if (isAuthoritative && ((p.eaten && now - (p.eatenAt || p.createdAt || now) > 1200) || (now - (p.createdAt || now) > 28000))) {
           delete foods[id];
@@ -1280,27 +1323,52 @@
         }
 
         const fishIds = Object.keys(fishes);
+        const nightFactor = this.art ? (this.art._nightFactor || 0) : 0;
+        const coralPosMap = (state.environment && state.environment.coralPositions) || {};
+        const CORALS = Aquarium.CORALS || {};
+        const activePlayers = state.players ? Object.values(state.players).filter((pl) => pl && pl.online && pl.cursor && pl.cursor.active) : [];
+
         for (let i = 0; i < fishIds.length; i++) {
           const fish = fishes[fishIds[i]];
           if (!fish) continue;
           const spec = SPECIES[fish.speciesId] || SPECIES.betta_halfmoon || { speed: 0.08, coinRate: 12, pearlChance: 0.1, coinValue: 12 };
 
-          // Gentle stat decay
+          // Pufferfish puff countdown
+          if (fish.puffTimer > 0) {
+            fish.puffTimer = Math.max(0, fish.puffTimer - dt);
+          }
+
+          // Gentle stat decay & energy lifecycle
           fish.hunger = Math.max(15, (fish.hunger !== undefined ? fish.hunger : 80) - 0.45 * dt);
           const happyDecay = bonuses.hasMoonAnemone ? 0.12 : 0.25;
           fish.happiness = Math.max(35, (fish.happiness !== undefined ? fish.happiness : 85) - happyDecay * dt);
+          if (fish.energy === undefined) fish.energy = 85;
+          if (fish.behavior === 'sleeping') {
+            fish.energy = Math.min(100, fish.energy + 6.5 * dt);
+          } else {
+            fish.energy = Math.max(10, fish.energy - 0.55 * dt);
+          }
 
-          // Find nearest uneaten food pellet
+          // Natural mouth breathing bubbles
+          if (now >= (fish.nextBubbleAt || 0) && fish.behavior !== 'sleeping') {
+            fish.nextBubbleAt = now + 5000 + Math.random() * 7000;
+            if (this.art && typeof this.art.spawnFishBubble === 'function') {
+              this.art.spawnFishBubble(fish.nx + (fish.vx >= 0 ? 0.015 : -0.015), fish.ny - 0.01, 2.2);
+            }
+          }
+
+          // Find nearest uneaten food pellet (with favorite-food & golden_nectar affinity)
           let nearestFood = null;
-          let nearestDistSq = 1.0;
+          let nearestScore = 1.0;
           for (let j = 0; j < activeFoods.length; j++) {
             const p = activeFoods[j];
             if (p.eaten) continue;
             const dx = p.nx - fish.nx;
             const dy = p.ny - fish.ny;
             const d2 = dx * dx + dy * dy;
-            if (d2 < nearestDistSq) {
-              nearestDistSq = d2;
+            const weight = (p.foodId === spec.favoriteFood || p.foodId === 'golden_nectar') ? 0.65 : 1.0;
+            if (d2 * weight < nearestScore) {
+              nearestScore = d2 * weight;
               nearestFood = p;
             }
           }
@@ -1309,30 +1377,141 @@
           if (nearestFood) {
             fish.targetNx = nearestFood.nx;
             fish.targetNy = nearestFood.ny;
-            speedMult = 1.55;
+            const fDef = FOODS[nearestFood.foodId] || FOODS.basic || { growthBoost: 0.025, vibrancyBoost: 0.02, color: '#fbbf24' };
+            fish.behavior = fDef.buoyancy === 'swim' ? 'chasing' : 'foraging';
+            speedMult = fDef.buoyancy === 'swim' ? 1.80 : 1.55;
 
-            if (nearestDistSq < 0.036 * 0.036) {
+            const foodDistSq = (nearestFood.nx - fish.nx) * (nearestFood.nx - fish.nx) + (nearestFood.ny - fish.ny) * (nearestFood.ny - fish.ny);
+            if (foodDistSq < 0.036 * 0.036) {
               nearestFood.eaten = true;
               nearestFood.eatenAt = now;
               this.mp.markFoodEaten(nearestFood.id);
 
-              const foodDef = FOODS[nearestFood.foodId] || FOODS.basic || { growthBoost: 0.025, vibrancyBoost: 0.02, color: '#fbbf24' };
-              fish.growth = Math.min(1.35, (fish.growth || 0.9) + (foodDef.growthBoost || 0.025) * (1 + bonuses.growthBoost));
-              fish.vibrancy = Math.min(1.0, (fish.vibrancy || 0.75) + (foodDef.vibrancyBoost || 0.02) * (1 + bonuses.growthBoost));
-              fish.hunger = Math.min(100, (fish.hunger || 75) + 28);
-              fish.happiness = Math.min(100, (fish.happiness || 85) + (nearestFood.foodId === 'bloodworm' ? 18 : 12));
-              if (nearestFood.foodId === 'royal_algae') {
-                fish._royalBuffUntil = now + 22000;
+              const isFav = spec.favoriteFood && spec.favoriteFood === nearestFood.foodId;
+              const favMult = isFav ? 1.45 : 1.0;
+              fish.growth = Math.min(1.35, (fish.growth || 0.9) + (fDef.growthBoost || 0.025) * (1 + bonuses.growthBoost) * favMult);
+              fish.vibrancy = Math.min(1.0, (fish.vibrancy || 0.75) + (fDef.vibrancyBoost || 0.02) * (1 + bonuses.growthBoost) * favMult);
+              fish.hunger = Math.min(100, (fish.hunger || 75) + (nearestFood.foodId === 'golden_nectar' ? 35 : 28));
+              fish.happiness = Math.min(100, (fish.happiness || 85) + (nearestFood.foodId === 'golden_nectar' ? 28 : (isFav ? 22 : (nearestFood.foodId === 'bloodworm' ? 18 : 12))));
+              fish.energy = Math.min(100, fish.energy + (nearestFood.foodId === 'golden_nectar' ? 32 : 12));
+              if (nearestFood.foodId === 'royal_algae' || nearestFood.foodId === 'golden_nectar') {
+                fish._royalBuffUntil = now + 24000;
+              }
+              if (fDef.buoyancy === 'float') {
+                this.art.spawnRipple(nearestFood.nx, nearestFood.ny, '#bae6fd', 0.55);
+              }
+              if (isFav) {
+                this.art.spawnFloatingText(fish.nx, Math.max(0.10, fish.ny - 0.04), '♥ Khoái khẩu!', '#fde047');
               }
               this.art.triggerFishWiggle(fish.id);
-              this.art.spawnSparkle(nearestFood.nx, nearestFood.ny, foodDef.color || '#fbbf24', 6);
+              this.art.spawnSparkle(nearestFood.nx, nearestFood.ny, fDef.color || '#fbbf24', isFav ? 10 : 6);
             }
+          } else if (fish.puffTimer > 0) {
+            fish.behavior = 'puffed';
+            speedMult = 0.45;
           } else {
-            const tdx = (fish.targetNx !== undefined ? fish.targetNx : 0.5) - fish.nx;
-            const tdy = (fish.targetNy !== undefined ? fish.targetNy : 0.5) - fish.ny;
-            if ((tdx * tdx + tdy * tdy) < 0.045 * 0.045 || Math.random() < 0.28 * dt) {
-              fish.targetNx = 0.08 + Math.random() * 0.84;
-              fish.targetNy = 0.16 + Math.random() * 0.65;
+            // Natural Living Ecosystem AI when no food is present
+            const wantsSleep = (nightFactor > 0.58 && (fish.seed % 10) > 2) || fish.energy < 20;
+            if (wantsSleep && fish.energy < 92) {
+              fish.behavior = 'sleeping';
+              speedMult = 0.25;
+              if ((fish.ny || 0.5) < 0.65 || Math.random() < 0.15 * dt) {
+                fish.targetNx = clamp(fish.nx + (Math.random() - 0.5) * 0.16, 0.12, 0.88);
+                fish.targetNy = 0.68 + ((Math.sin(fish.seed || 1) * 0.5 + 0.5) * 0.13);
+              }
+            } else {
+              // Check surface gulp for top-zone species
+              if (spec.waterZone === 'top' && now >= (fish.nextSurfaceAt || 0)) {
+                fish.behavior = 'surfacing';
+                fish.targetNx = clamp(fish.nx + (Math.random() - 0.5) * 0.14, 0.12, 0.88);
+                fish.targetNy = 0.115;
+                speedMult = 1.15;
+                if (fish.ny <= 0.135) {
+                  fish.nextSurfaceAt = now + 22000 + Math.random() * 20000;
+                  this.art.spawnRipple(fish.nx, 0.11, '#bae6fd', 0.45);
+                  if (typeof this.art.spawnFishBubble === 'function') {
+                    this.art.spawnFishBubble(fish.nx, 0.12, 2.8);
+                    this.art.spawnFishBubble(fish.nx + 0.01, 0.13, 2.0);
+                  }
+                  fish.behavior = 'cruising';
+                  fish.targetNy = 0.25 + Math.random() * 0.25;
+                }
+              } else {
+                // Check curious glass-following near player cursor
+                let curiousCursor = null;
+                if (fish.hunger < 60 || fish.happiness > 86) {
+                  for (let cIdx = 0; cIdx < activePlayers.length; cIdx++) {
+                    const cur = activePlayers[cIdx].cursor;
+                    const cd = Math.hypot(cur.nx - fish.nx, cur.ny - fish.ny);
+                    if (cd < 0.24 && cd > 0.05) {
+                      curiousCursor = cur;
+                      break;
+                    }
+                  }
+                }
+
+                if (curiousCursor) {
+                  fish.behavior = 'curious';
+                  fish.targetNx = clamp(curiousCursor.nx, 0.08, 0.92);
+                  fish.targetNy = clamp(curiousCursor.ny, 0.14, 0.82);
+                  speedMult = 0.92;
+                } else {
+                  // Check nose-to-nose greeting or same-species schooling
+                  let socialDone = false;
+                  if (now >= (fish.greetCooldownUntil || 0)) {
+                    for (let j = i + 1; j < fishIds.length; j++) {
+                      const other = fishes[fishIds[j]];
+                      if (!other || other.behavior === 'sleeping') continue;
+                      const d = Math.hypot(other.nx - fish.nx, other.ny - fish.ny);
+                      if (d < 0.065) {
+                        fish.behavior = 'greeting';
+                        other.behavior = 'greeting';
+                        fish.greetCooldownUntil = now + 18000;
+                        other.greetCooldownUntil = now + 18000;
+                        fish.happiness = Math.min(100, (fish.happiness || 85) + 3);
+                        other.happiness = Math.min(100, (other.happiness || 85) + 3);
+                        socialDone = true;
+                        break;
+                      }
+                      if (other.speciesId === fish.speciesId && d < 0.20 && Math.random() < 0.35 * dt) {
+                        fish.behavior = 'schooling';
+                        fish.targetNx = clamp(other.nx + (Math.random() - 0.5) * 0.08, 0.08, 0.92);
+                        fish.targetNy = clamp(other.ny + (Math.random() - 0.5) * 0.06, 0.15, 0.82);
+                        socialDone = true;
+                        break;
+                      }
+                    }
+                  }
+
+                  if (!socialDone) {
+                    const tdx = (fish.targetNx !== undefined ? fish.targetNx : 0.5) - fish.nx;
+                    const tdy = (fish.targetNy !== undefined ? fish.targetNy : 0.5) - fish.ny;
+                    const needNewTarget = (tdx * tdx + tdy * tdy) < 0.045 * 0.045 || Math.random() < 0.28 * dt;
+                    if (needNewTarget) {
+                      if (spec.waterZone === 'bottom') {
+                        fish.behavior = 'sifting';
+                        fish.targetNx = 0.09 + Math.random() * 0.82;
+                        fish.targetNy = 0.76 + Math.random() * 0.085;
+                      } else if (spec.waterZone === 'coral' && Array.isArray(state.corals) && state.corals.length > 0 && Math.random() < 0.65) {
+                        const cid = state.corals[Math.floor(Math.random() * state.corals.length)];
+                        const cDef = CORALS[cid];
+                        const cx = coralPosMap[cid] != null ? coralPosMap[cid] : (cDef ? cDef.anchorX : 0.5);
+                        fish.behavior = 'sheltering';
+                        fish.targetNx = clamp(cx + (Math.random() - 0.5) * 0.14, 0.09, 0.91);
+                        fish.targetNy = 0.62 + Math.random() * 0.18;
+                      } else if (spec.waterZone === 'top') {
+                        fish.behavior = 'cruising';
+                        fish.targetNx = 0.08 + Math.random() * 0.84;
+                        fish.targetNy = 0.16 + Math.random() * 0.34;
+                      } else {
+                        fish.behavior = 'cruising';
+                        fish.targetNx = 0.08 + Math.random() * 0.84;
+                        fish.targetNy = 0.20 + Math.random() * 0.56;
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
 

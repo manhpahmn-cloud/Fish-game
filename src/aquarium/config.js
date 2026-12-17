@@ -32,6 +32,9 @@ const FIREBASE_CONFIG = {
       coinRate: 14,
       pearlChance: 0.08,
       coinValue: 10,
+      waterZone: 'top',
+      diet: 'surface',
+      favoriteFood: 'floating_flakes',
       palette: {
         primary: '#ef4444',
         secondary: '#fb7185',
@@ -53,6 +56,9 @@ const FIREBASE_CONFIG = {
       coinRate: 13,
       pearlChance: 0.09,
       coinValue: 12,
+      waterZone: 'bottom',
+      diet: 'omnivore',
+      favoriteFood: 'sinking_wafer',
       palette: {
         primary: '#f97316',
         secondary: '#fef3c7',
@@ -74,6 +80,9 @@ const FIREBASE_CONFIG = {
       coinRate: 12,
       pearlChance: 0.12,
       coinValue: 16,
+      waterZone: 'mid',
+      diet: 'omnivore',
+      favoriteFood: 'floating_flakes',
       palette: {
         primary: '#f8fafc',
         secondary: '#ef4444',
@@ -95,6 +104,9 @@ const FIREBASE_CONFIG = {
       coinRate: 11,
       pearlChance: 0.16,
       coinValue: 20,
+      waterZone: 'mid',
+      diet: 'omnivore',
+      favoriteFood: 'bloodworm',
       palette: {
         primary: '#cbd5e1',
         secondary: '#38bdf8',
@@ -116,6 +128,9 @@ const FIREBASE_CONFIG = {
       coinRate: 10,
       pearlChance: 0.20,
       coinValue: 28,
+      waterZone: 'top',
+      diet: 'carnivore',
+      favoriteFood: 'brine_shrimp',
       palette: {
         primary: '#dc2626',
         secondary: '#fb923c',
@@ -137,6 +152,9 @@ const FIREBASE_CONFIG = {
       coinRate: 10.5,
       pearlChance: 0.24,
       coinValue: 24,
+      waterZone: 'top',
+      diet: 'omnivore',
+      favoriteFood: 'royal_algae',
       palette: {
         primary: '#6366f1',
         secondary: '#ec4899',
@@ -158,6 +176,9 @@ const FIREBASE_CONFIG = {
       coinRate: 9.5,
       pearlChance: 0.28,
       coinValue: 34,
+      waterZone: 'mid',
+      diet: 'omnivore',
+      favoriteFood: 'golden_nectar',
       palette: {
         primary: '#ffffff',
         secondary: '#e2e8f0',
@@ -179,6 +200,9 @@ const FIREBASE_CONFIG = {
       coinRate: 8.5,
       pearlChance: 0.34,
       coinValue: 45,
+      waterZone: 'top',
+      diet: 'carnivore',
+      favoriteFood: 'brine_shrimp',
       palette: {
         primary: '#fbbf24',
         secondary: '#f59e0b',
@@ -201,6 +225,9 @@ const FIREBASE_CONFIG = {
       coinRate: 8.2,
       pearlChance: 0.36,
       coinValue: 48,
+      waterZone: 'coral',
+      diet: 'omnivore',
+      favoriteFood: 'golden_nectar',
       palette: {
         primary: '#10b981',
         secondary: '#34d399',
@@ -223,12 +250,135 @@ const FIREBASE_CONFIG = {
       coinRate: 7.5,
       pearlChance: 0.42,
       coinValue: 58,
+      waterZone: 'mid',
+      diet: 'omnivore',
+      favoriteFood: 'royal_algae',
       palette: {
         primary: '#1d4ed8',
         secondary: '#38bdf8',
         accent: '#e0f2fe',
         fin: 'rgba(56, 189, 248, 0.74)',
         glow: '#7dd3fc'
+      }
+    },
+    clownfish_nemo: {
+      id: 'clownfish_nemo',
+      name: 'Cá Hề San Hô',
+      subtitle: 'Vui nhộn tinh nghịch, thích ẩn mình quanh hải quỳ & san hô',
+      rarity: 'Phổ biến',
+      priceCoins: 75,
+      pricePearls: 0,
+      baseSize: 23,
+      speed: 0.082,
+      segments: 5,
+      coinRate: 13,
+      pearlChance: 0.11,
+      coinValue: 13,
+      waterZone: 'coral',
+      diet: 'omnivore',
+      favoriteFood: 'brine_shrimp',
+      palette: {
+        primary: '#f97316',
+        secondary: '#ffffff',
+        accent: '#1e293b',
+        fin: 'rgba(251, 146, 60, 0.80)',
+        glow: '#fdba74'
+      }
+    },
+    corydoras_panda: {
+      id: 'corydoras_panda',
+      name: 'Cá Chuột Panda',
+      subtitle: 'Chăm chỉ sục cát tầng đáy tìm thức ăn như gấu trúc nhỏ',
+      rarity: 'Phổ biến',
+      priceCoins: 85,
+      pricePearls: 0,
+      baseSize: 22,
+      speed: 0.078,
+      segments: 5,
+      coinRate: 12.5,
+      pearlChance: 0.12,
+      coinValue: 14,
+      waterZone: 'bottom',
+      diet: 'bottom_feeder',
+      favoriteFood: 'sinking_wafer',
+      palette: {
+        primary: '#fef3c7',
+        secondary: '#1e293b',
+        accent: '#cbd5e1',
+        fin: 'rgba(241, 245, 249, 0.74)',
+        glow: '#fde68a'
+      }
+    },
+    puffer_golden: {
+      id: 'puffer_golden',
+      name: 'Cá Nóc Vàng Mini',
+      subtitle: 'Đáng yêu hay tò mò, biết phồng tròn khi giật mình hoặc được vuốt ve',
+      rarity: 'Quý hiếm',
+      priceCoins: 140,
+      pricePearls: 1,
+      baseSize: 25,
+      speed: 0.068,
+      segments: 5,
+      coinRate: 11,
+      pearlChance: 0.18,
+      coinValue: 22,
+      waterZone: 'mid',
+      diet: 'carnivore',
+      favoriteFood: 'brine_shrimp',
+      palette: {
+        primary: '#eab308',
+        secondary: '#a16207',
+        accent: '#fef9c3',
+        fin: 'rgba(250, 204, 21, 0.68)',
+        glow: '#fde047'
+      }
+    },
+    discus_turquoise: {
+      id: 'discus_turquoise',
+      name: 'Cá Dĩa Lam Ngọc',
+      subtitle: 'Nữ hoàng thủy sinh dáng đĩa tròn với vân lam ngọc óng ánh',
+      rarity: 'Tuyệt phẩm',
+      priceCoins: 210,
+      pricePearls: 2,
+      baseSize: 34,
+      speed: 0.065,
+      segments: 5,
+      coinRate: 10,
+      pearlChance: 0.25,
+      coinValue: 29,
+      waterZone: 'mid',
+      diet: 'omnivore',
+      favoriteFood: 'golden_nectar',
+      palette: {
+        primary: '#0284c7',
+        secondary: '#2dd4bf',
+        accent: '#fb7185',
+        fin: 'rgba(45, 212, 191, 0.72)',
+        glow: '#5eead4'
+      }
+    },
+    lionfish_royal: {
+      id: 'lionfish_royal',
+      name: 'Cá Sư Tử Hoàng Gia',
+      subtitle: 'Vây lông vũ kiêu hãnh sọc đỏ ngà, oai vệ giữa tầng nước',
+      rarity: 'Tuyệt phẩm',
+      priceCoins: 260,
+      pricePearls: 3,
+      baseSize: 36,
+      speed: 0.072,
+      segments: 6,
+      coinRate: 9.2,
+      pearlChance: 0.29,
+      coinValue: 35,
+      waterZone: 'mid',
+      diet: 'carnivore',
+      favoriteFood: 'brine_shrimp',
+      palette: {
+        primary: '#be123c',
+        secondary: '#fff1f2',
+        accent: '#fda4af',
+        fin: 'rgba(244, 63, 94, 0.68)',
+        glow: '#fb7185'
       }
     }
   };
@@ -306,8 +456,35 @@ const FIREBASE_CONFIG = {
       packSize: Infinity,
       growthBoost: 0.025,
       vibrancyBoost: 0.02,
+      buoyancy: 'slow_sink',
       color: '#fbbf24',
       glowColor: '#fde68a'
+    },
+    floating_flakes: {
+      id: 'floating_flakes',
+      name: 'Vảy Cám Nổi',
+      description: 'Gói 15 phần: nổi nhẹ trên mặt nước, thu hút cá bơi lên đớp mồi',
+      priceCoins: 25,
+      pricePearls: 0,
+      packSize: 15,
+      growthBoost: 0.04,
+      vibrancyBoost: 0.04,
+      buoyancy: 'float',
+      color: '#fb923c',
+      glowColor: '#fed7aa'
+    },
+    sinking_wafer: {
+      id: 'sinking_wafer',
+      name: 'Viên Tảo Chìm Đáy',
+      description: 'Gói 12 phần: chìm nhanh xuống cát, món khoái khẩu của cá tầng đáy',
+      priceCoins: 30,
+      pricePearls: 0,
+      packSize: 12,
+      growthBoost: 0.055,
+      vibrancyBoost: 0.04,
+      buoyancy: 'fast_sink',
+      color: '#10b981',
+      glowColor: '#6ee7b7'
     },
     bloodworm: {
       id: 'bloodworm',
@@ -318,7 +495,21 @@ const FIREBASE_CONFIG = {
       packSize: 12,
       growthBoost: 0.06,
       vibrancyBoost: 0.05,
+      buoyancy: 'slow_sink',
       color: '#fb7185',
+      glowColor: '#fda4af'
+    },
+    brine_shrimp: {
+      id: 'brine_shrimp',
+      name: 'Tép Sống Artemia',
+      description: 'Gói 10 phần: tự bơi lội sinh động, kích thích bản năng săn mồi của cá',
+      priceCoins: 45,
+      pricePearls: 0,
+      packSize: 10,
+      growthBoost: 0.075,
+      vibrancyBoost: 0.08,
+      buoyancy: 'swim',
+      color: '#f43f5e',
       glowColor: '#fda4af'
     },
     royal_algae: {
@@ -330,9 +521,37 @@ const FIREBASE_CONFIG = {
       packSize: 8,
       growthBoost: 0.08,
       vibrancyBoost: 0.12,
+      buoyancy: 'slow_sink',
       color: '#2dd4bf',
       glowColor: '#5eead4'
+    },
+    golden_nectar: {
+      id: 'golden_nectar',
+      name: 'Mật Hoa San Hô',
+      description: 'Gói 6 phần: tỏa hương lấp lánh hồi phục Năng lượng & Vui vẻ tối đa',
+      priceCoins: 65,
+      pricePearls: 1,
+      packSize: 6,
+      growthBoost: 0.095,
+      vibrancyBoost: 0.14,
+      buoyancy: 'slow_sink',
+      color: '#facc15',
+      glowColor: '#fef08a'
     }
+  };
+
+  Aquarium.BEHAVIOR_LABELS = {
+    cruising: '🌊 Đang bơi thư giãn',
+    foraging: '🍽️ Đang tìm thức ăn',
+    chasing: '🦐 Đang săn tép sống',
+    sleeping: '💤 Đang ngủ nghỉ bình yên',
+    surfacing: '🫧 Ngoi lên mặt nước đớp khí',
+    greeting: '🤝 Đang chào hỏi bạn cá',
+    schooling: '🐟 Bơi đồng hành theo đàn',
+    curious: '👀 Tò mò nhìn con trỏ của bạn',
+    sheltering: '🪸 Đang lượn quanh san hô',
+    sifting: '🏖️ Sục cát tìm mồi đáy',
+    puffed: '🎈 Đang phồng tròn tự vệ!'
   };
 
   Aquarium.EMOTES = ['❤️', '✨', '🐟', '👏', '🫧'];

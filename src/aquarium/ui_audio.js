@@ -1263,8 +1263,12 @@
       const stock = foodStock || {};
       const SHORT_FOOD_NAMES = {
         basic: 'Cơ bản',
+        floating_flakes: 'Cám nổi',
+        sinking_wafer: 'Tảo đáy',
         bloodworm: 'Trùng huyết',
-        royal_algae: 'Tảo hoàng gia'
+        brine_shrimp: 'Tép sống',
+        royal_algae: 'Tảo hoàng gia',
+        golden_nectar: 'Mật san hô'
       };
       const html = Object.keys(FOODS).map(function (foodId) {
         const f = FOODS[foodId];
@@ -1493,6 +1497,8 @@
                   '<span class="stat-chip">⚡ Tốc độ: ' + esc(Math.round((sp.speed || 0.08) * 100)) + '</span>' +
                   '<span class="stat-chip">🪙 +' + esc(sp.coinValue || 10) + ' Xu</span>' +
                   '<span class="stat-chip">🫧 Ngọc: ' + esc(Math.round((sp.pearlChance || 0) * 100)) + '%</span>' +
+                  (sp.waterZone === 'bottom' ? '<span class="stat-chip">🏖️ Đáy cát</span>' : (sp.waterZone === 'coral' ? '<span class="stat-chip">🪸 San hô</span>' : (sp.waterZone === 'top' ? '<span class="stat-chip">🌊 Tầng mặt</span>' : ''))) +
+                  (sp.favoriteFood && Aq.FOODS && Aq.FOODS[sp.favoriteFood] ? '<span class="stat-chip">♥ ' + esc(Aq.FOODS[sp.favoriteFood].name) + '</span>' : '') +
                 '</div>' +
                 '<div class="shop-card-bottom">' +
                   '<div class="price-tag">' + renderPriceHtml(sp.priceCoins, sp.pricePearls) + '</div>' +
@@ -1556,6 +1562,7 @@
                   '</div>' +
                 '</div>' +
                 '<div class="shop-stats-row">' +
+                  (f.buoyancy === 'float' ? '<span class="stat-chip">🌊 Nổi mặt nước</span>' : (f.buoyancy === 'fast_sink' ? '<span class="stat-chip">⬇️ Chìm đáy</span>' : (f.buoyancy === 'swim' ? '<span class="stat-chip">🦐 Bơi sống</span>' : '<span class="stat-chip">✨ Lơ lửng</span>'))) +
                   (f.growthBoost ? '<span class="stat-chip">📈 Tăng trưởng +' + esc(Math.round(f.growthBoost * 100)) + '%</span>' : '') +
                   (f.vibrancyBoost ? '<span class="stat-chip">✨ Sắc màu +' + esc(Math.round(f.vibrancyBoost * 100)) + '%</span>' : '') +
                   (!isInfinite ? '<span class="stat-chip">📦 Gói +' + esc(f.packSize) + ' viên</span>' : '') +
@@ -1732,13 +1739,15 @@
         const care = fish.careStats || {};
         const careList = Object.keys(care).sort(function (a, b) { return care[b] - care[a]; }).slice(0, 3)
           .map(function (n) { return esc(n) + ' (' + care[n] + '💖)'; }).join(', ') || 'Chưa có — hãy thả tim cho bé!';
+        const behaviorText = (Aq.BEHAVIOR_LABELS && Aq.BEHAVIOR_LABELS[fish.behavior]) || '🌊 Đang bơi thư giãn';
+        const favFoodName = (sp.favoriteFood && Aq.FOODS && Aq.FOODS[sp.favoriteFood]) ? Aq.FOODS[sp.favoriteFood].name : 'Cám Cơ Bản';
 
         refs.fishModalBody.innerHTML =
           '<div class="drawer-header" style="padding:0 0 10px 0;border-bottom:1px solid var(--glass-border);">' +
             '<h3 class="drawer-title">🐟 Hồ Sơ: ' + esc(fish.name) + '</h3>' +
             '<button type="button" class="glass-btn btn-icon" data-close-fish-modal="1">✕</button>' +
           '</div>' +
-          '<div class="shop-item-sub" style="margin:8px 0;">' + esc(spName) + (fish.backstory ? '<br><em>“' + esc(fish.backstory) + '”</em>' : '') + '</div>' +
+          '<div class="shop-item-sub" style="margin:8px 0;">' + esc(spName) + ' • <strong>' + esc(behaviorText) + '</strong> • ♥ Khoái khẩu: ' + esc(favFoodName) + (fish.backstory ? '<br><em>“' + esc(fish.backstory) + '”</em>' : '') + '</div>' +
           '<div class="lobby-field" style="margin-top:8px;">' +
             '<label class="lobby-label">Đổi tên cá</label>' +
             '<div class="lobby-join-row">' +
@@ -1843,16 +1852,20 @@
         const rawVib = fish.vibrancy != null ? fish.vibrancy : 0.75;
         const vibPct = rawVib <= 1.05 ? Math.round(rawVib * 100) : Math.round(rawVib);
         const happyPct = Math.max(0, Math.min(100, Math.round(fish.happiness != null ? fish.happiness : 80)));
+        const energyPct = Math.max(0, Math.min(100, Math.round(fish.energy != null ? fish.energy : 85)));
+        const behaviorText = (Aq.BEHAVIOR_LABELS && Aq.BEHAVIOR_LABELS[fish.behavior]) || '🌊 Đang bơi thư giãn';
 
         refs.fishTooltip.innerHTML =
           '<div class="tooltip-header">' +
             '<span class="tooltip-fish-name">' + esc(fish.name || speciesName) + '</span>' +
             '<span class="tooltip-species">' + esc(speciesName) + '</span>' +
           '</div>' +
+          '<div class="tooltip-behavior">' + esc(behaviorText) + '</div>' +
           '<div class="tooltip-bars">' +
             '<div class="tooltip-bar-row"><span>Kích thước</span><div class="tooltip-track"><div class="tooltip-fill" style="width:' + growthBar + '%"></div></div><span>' + growthPct + '%</span></div>' +
             '<div class="tooltip-bar-row"><span>Sắc màu</span><div class="tooltip-track"><div class="tooltip-fill is-vibrancy" style="width:' + Math.min(100, vibPct) + '%"></div></div><span>' + vibPct + '%</span></div>' +
             '<div class="tooltip-bar-row"><span>Vui vẻ</span><div class="tooltip-track"><div class="tooltip-fill is-happy" style="width:' + happyPct + '%"></div></div><span>' + happyPct + '%</span></div>' +
+            '<div class="tooltip-bar-row"><span>Năng lượng</span><div class="tooltip-track"><div class="tooltip-fill is-energy" style="width:' + energyPct + '%"></div></div><span>' + energyPct + '%</span></div>' +
           '</div>' +
           '<div class="tooltip-hint">💡 Nháy đúp để đổi tên, phụ kiện & hỏi AI</div>';
 

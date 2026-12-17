@@ -1237,25 +1237,42 @@
       };
     }
 
+    _getAllFoodIds() {
+      const foods = Aquarium.FOODS ? Object.keys(Aquarium.FOODS) : [];
+      if (foods.length > 0) return foods;
+      return ['basic', 'floating_flakes', 'sinking_wafer', 'bloodworm', 'brine_shrimp', 'royal_algae', 'golden_nectar'];
+    }
+
     _serializeFoodStock(stock) {
       const s = stock || {};
-      return {
-        basic: Number.isFinite(s.basic) ? s.basic : INF_SENTINEL,
-        bloodworm: Number.isFinite(s.bloodworm) ? s.bloodworm : 0,
-        royal_algae: Number.isFinite(s.royal_algae) ? s.royal_algae : 0
-      };
+      const out = {};
+      const ids = this._getAllFoodIds();
+      for (let i = 0; i < ids.length; i++) {
+        const fid = ids[i];
+        if (fid === 'basic') {
+          out[fid] = Number.isFinite(s.basic) ? s.basic : INF_SENTINEL;
+        } else {
+          out[fid] = Number.isFinite(s[fid]) ? s[fid] : 0;
+        }
+      }
+      return out;
     }
 
     _normalizeFoodStock(rawStock) {
       const s = rawStock || {};
-      const basicVal = (s.basic === null || s.basic === undefined || s.basic < 0 || !Number.isFinite(Number(s.basic)))
-        ? Infinity
-        : Number(s.basic);
-      return {
-        basic: basicVal,
-        bloodworm: Math.max(0, Number(s.bloodworm) || 0),
-        royal_algae: Math.max(0, Number(s.royal_algae) || 0)
-      };
+      const out = {};
+      const ids = this._getAllFoodIds();
+      for (let i = 0; i < ids.length; i++) {
+        const fid = ids[i];
+        if (fid === 'basic') {
+          out.basic = (s.basic === null || s.basic === undefined || s.basic < 0 || !Number.isFinite(Number(s.basic)))
+            ? Infinity
+            : Number(s.basic);
+        } else {
+          out[fid] = Math.max(0, Number(s[fid]) || 0);
+        }
+      }
+      return out;
     }
 
     _normalizeState(raw, roomId, mode) {

@@ -153,6 +153,46 @@
       tailSize: 0.72,
       eyeForward: 0.30,
       eyeUp: 0.26
+    },
+    clownfish_nemo: {
+      lenMult: 2.02,
+      dorsal: [0.13, 0.26, 0.27, 0.22, 0.15, 0.09, 0.06],
+      ventral: [0.13, 0.25, 0.27, 0.21, 0.14, 0.085, 0.055],
+      tailSize: 0.44,
+      eyeForward: 0.30,
+      eyeUp: 0.24
+    },
+    corydoras_panda: {
+      lenMult: 2.08,
+      dorsal: [0.12, 0.24, 0.25, 0.20, 0.13, 0.08, 0.05],
+      ventral: [0.06, 0.10, 0.11, 0.10, 0.08, 0.055, 0.04],
+      tailSize: 0.48,
+      eyeForward: 0.32,
+      eyeUp: 0.28
+    },
+    puffer_golden: {
+      lenMult: 1.82,
+      dorsal: [0.18, 0.30, 0.31, 0.24, 0.15, 0.08, 0.05],
+      ventral: [0.18, 0.31, 0.33, 0.25, 0.15, 0.08, 0.05],
+      tailSize: 0.38,
+      eyeForward: 0.35,
+      eyeUp: 0.24
+    },
+    discus_turquoise: {
+      lenMult: 1.68,
+      dorsal: [0.16, 0.40, 0.46, 0.36, 0.20, 0.09, 0.055],
+      ventral: [0.16, 0.39, 0.45, 0.35, 0.19, 0.09, 0.055],
+      tailSize: 0.42,
+      eyeForward: 0.32,
+      eyeUp: 0.24
+    },
+    lionfish_royal: {
+      lenMult: 2.15,
+      dorsal: [0.13, 0.25, 0.26, 0.21, 0.14, 0.08, 0.05],
+      ventral: [0.12, 0.23, 0.24, 0.19, 0.13, 0.08, 0.05],
+      tailSize: 0.54,
+      eyeForward: 0.31,
+      eyeUp: 0.25
     }
   };
 
@@ -237,6 +277,7 @@
       this.sparkles = [];
       this.emotes = [];
       this.floatingTexts = [];
+      this.microBubbles = [];
 
       // Ambient ocean particles & Boids school
       this.plankton = [];
@@ -831,6 +872,19 @@
       }
     }
 
+    spawnFishBubble(nx, ny, size) {
+      if (this.microBubbles.length > 36) this.microBubbles.shift();
+      this.microBubbles.push({
+        nx: clamp(nx, 0.03, 0.97),
+        ny: clamp(ny, 0.06, 0.90),
+        r: clamp(size || 2.4, 1.4, 4.5),
+        speed: 0.045 + Math.random() * 0.035,
+        phase: Math.random() * TWO_PI,
+        age: 0,
+        maxAge: 2.2
+      });
+    }
+
     getFPS() {
       return this._fps;
     }
@@ -915,6 +969,17 @@
         ft.ny -= 0.048 * stepDt;
         if (ft.age >= ft.maxAge) {
           this.floatingTexts.splice(i, 1);
+        }
+      }
+
+      // Update mouth micro-bubbles
+      for (let i = this.microBubbles.length - 1; i >= 0; i--) {
+        const mb = this.microBubbles[i];
+        mb.age += stepDt;
+        mb.ny -= mb.speed * stepDt;
+        mb.nx += Math.sin(this._time * 6 + mb.phase) * 0.004 * stepDt;
+        if (mb.age >= mb.maxAge || mb.ny < 0.04) {
+          this.microBubbles.splice(i, 1);
         }
       }
 
@@ -1040,10 +1105,11 @@
         rig.wiggleTimer = Math.max(0, rig.wiggleTimer - dt);
       }
 
-      // Advance swimming phase
-      const speedFactor = clamp(speedNorm / (species.speed || 0.08), 0.15, 2.4);
+      // Advance swimming phase (gentle slow idle when sleeping)
+      const isSleeping = fish.behavior === 'sleeping';
+      const speedFactor = isSleeping ? 0.12 : clamp(speedNorm / (species.speed || 0.08), 0.15, 2.4);
       const wiggleBoost = rig.wiggleTimer > 0 ? 10.5 * (rig.wiggleTimer / 1.25) : 0;
-      rig.swimPhase += dt * (4.0 + speedFactor * 5.0 + wiggleBoost);
+      rig.swimPhase += dt * ((isSleeping ? 1.8 : 4.0) + speedFactor * 5.0 + wiggleBoost);
 
       // Neutral Spine Kinematics: distance + angular constraints + gentle straightening spring
       rig.bx[0] = rig.headX;
@@ -1102,8 +1168,11 @@
         rig.dny[i] = dny;
 
         const u = i / (joints - 1);
-        const dw = sampleProfile(anatomy.dorsal, u) * bodyLen;
-        const vw = sampleProfile(anatomy.ventral, u) * bodyLen;
+        const puffScale = (renderTemplate === 'puffer_golden' && fish.puffTimer > 0)
+          ? (1 + 0.78 * clamp(fish.puffTimer / 1.2, 0, 1))
+          : 1;
+        const dw = sampleProfile(anatomy.dorsal, u) * bodyLen * puffScale;
+        const vw = sampleProfile(anatomy.ventral, u) * bodyLen * puffScale;
 
         rig.dx[i] = rig.rx[i] + dnx * dw;
         rig.dy[i] = rig.ry[i] + dny * dw;
@@ -1190,8 +1259,9 @@
         this._renderWorldEvent(ctx, state.worldEvent, w, h, t);
       }
 
-      // 11. Rising Reflective Air Bubbles
+      // 11. Rising Reflective Air Bubbles & Fish Micro-Bubbles
       this._renderBubbles(ctx, w, h, t);
+      this._renderMicroBubbles(ctx, w, h);
 
       // 12. Ripples, Sparkles, Emotes, Floating Texts
       this._renderRipples(ctx, w, h);
@@ -1965,6 +2035,26 @@
       ctx.restore();
     }
 
+    _renderMicroBubbles(ctx, w, h) {
+      if (this.microBubbles.length === 0) return;
+      for (let i = 0; i < this.microBubbles.length; i++) {
+        const mb = this.microBubbles[i];
+        const alpha = 1 - mb.age / mb.maxAge;
+        const x = mb.nx * w;
+        const y = mb.ny * h;
+        const r = mb.r * this.viewScale;
+        ctx.globalAlpha = clamp(alpha * 0.85, 0, 1);
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.22)';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TWO_PI);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.7)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     _renderFoods(ctx, foods, w, h, t) {
       const foodMap = Aquarium.FOODS || {};
       const keys = Object.keys(foods);
@@ -1977,7 +2067,7 @@
         const y = pellet.ny * h;
         const s = this.viewScale;
 
-        this._drawGlow(cfg.color || '#fbbf24', x, y, 13 * s, 0.52);
+        this._drawGlow(cfg.color || '#fbbf24', x, y, (pellet.foodId === 'golden_nectar' ? 20 : 13) * s, pellet.foodId === 'golden_nectar' ? 0.68 : 0.52);
 
         if (pellet.foodId === 'bloodworm') {
           ctx.strokeStyle = cfg.color || '#fb7185';
@@ -1987,6 +2077,56 @@
           const wriggle = Math.sin(t * 9 + i) * 3 * s;
           ctx.moveTo(x - 5 * s, y - 1.5 * s);
           ctx.quadraticCurveTo(x, y + wriggle, x + 5 * s, y + 1.5 * s);
+          ctx.stroke();
+        } else if (pellet.foodId === 'brine_shrimp') {
+          // Tiny lively darting orange-pink shrimp
+          const flip = Math.sin(t * 10 + i) >= 0 ? 1 : -1;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(flip, 1);
+          ctx.strokeStyle = '#fb7185';
+          ctx.lineWidth = 2.4 * s;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-4.5 * s, 1 * s);
+          ctx.quadraticCurveTo(0, -3.5 * s, 4.5 * s, 0.5 * s);
+          ctx.stroke();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(3.5 * s, -0.5 * s, 1.1 * s, 0, TWO_PI);
+          ctx.fill();
+          ctx.restore();
+        } else if (pellet.foodId === 'floating_flakes') {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(Math.sin(t * 2 + i) * 0.35);
+          ctx.fillStyle = cfg.color || '#fb923c';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 5.2 * s, 2.2 * s, 0, 0, TWO_PI);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.45)';
+          ctx.beginPath();
+          ctx.ellipse(-1 * s, -0.5 * s, 2 * s, 0.8 * s, 0, 0, TWO_PI);
+          ctx.fill();
+          ctx.restore();
+        } else if (pellet.foodId === 'sinking_wafer') {
+          ctx.fillStyle = cfg.color || '#10b981';
+          ctx.beginPath();
+          ctx.ellipse(x, y, 5.5 * s, 2.8 * s, 0, 0, TWO_PI);
+          ctx.fill();
+          ctx.strokeStyle = '#a7f3d0';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        } else if (pellet.foodId === 'golden_nectar') {
+          const pulse = 4.6 + Math.sin(t * 5 + i) * 0.9;
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(x, y, pulse * s, 0, TWO_PI);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.6)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(x, y, (pulse + 4) * s, 0, TWO_PI);
           ctx.stroke();
         } else if (pellet.foodId === 'royal_algae') {
           ctx.fillStyle = cfg.color || '#2dd4bf';
@@ -2279,6 +2419,38 @@
       // 7. OPTIONAL ACCESSORY (crown, halo, bowtie)
       if (fish.accessory && fish.accessory !== 'none') {
         this._drawFishAccessory(ctx, fish.accessory, rig, bodyLen, t);
+      }
+
+      // 8. NATURAL LIVING BEHAVIOR CUES (sleeping zZz, hungry bubble, greeting note)
+      if (fish.behavior === 'sleeping') {
+        const floatY = ((t * 14) % 14);
+        ctx.save();
+        ctx.globalAlpha = 0.72 * (1 - floatY / 16);
+        ctx.fillStyle = '#bae6fd';
+        ctx.font = '700 ' + Math.round(10 * this.viewScale) + 'px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('zZz', rig.dx[0], rig.dy[0] - 12 * this.viewScale - floatY);
+        ctx.restore();
+      } else if (fish.behavior === 'greeting') {
+        ctx.save();
+        ctx.fillStyle = '#fde047';
+        ctx.font = '700 ' + Math.round(12 * this.viewScale) + 'px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('♪', rig.dx[0], rig.dy[0] - 14 * this.viewScale);
+        ctx.restore();
+      } else if ((fish.hunger != null ? fish.hunger : 80) < 28) {
+        const bob = Math.sin(t * 4 + (fish.seed || 0)) * 2;
+        ctx.save();
+        ctx.globalAlpha = 0.75;
+        ctx.fillStyle = 'rgba(6, 20, 38, 0.72)';
+        ctx.beginPath();
+        ctx.arc(rig.dx[0], rig.dy[0] - 16 * this.viewScale + bob, 8.5 * this.viewScale, 0, TWO_PI);
+        ctx.fill();
+        ctx.font = Math.round(10 * this.viewScale) + 'px "Segoe UI Emoji", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🍤', rig.dx[0], rig.dy[0] - 15.5 * this.viewScale + bob);
+        ctx.restore();
       }
     }
 
@@ -2604,6 +2776,49 @@
         return;
       }
 
+      if (sid === 'lionfish_royal') {
+        // Sweeping feathery dorsal & anal plume spines
+        const wave = Math.sin((t || 0) * 3.2 + rig.swimPhase * 0.4) * bodyLen * 0.08;
+        const spineCount = 6;
+        for (let k = 0; k < spineCount; k++) {
+          const j = Math.min(N - 2, 1 + Math.floor((k / spineCount) * (N - 2)));
+          const len = bodyLen * (0.48 - k * 0.04);
+          const ang = rig.ra[j] + (rig.facing >= 0 ? -1.4 : 1.4) + (k - 2) * 0.14;
+          const sx = rig.dx[j];
+          const sy = rig.dy[j];
+          const tx = sx + Math.cos(ang) * len + wave * 0.5;
+          const ty = sy + Math.sin(ang) * len;
+          ctx.strokeStyle = k % 2 === 0 ? pal.primary : pal.secondary;
+          ctx.lineWidth = Math.max(1.8, bodyLen * 0.036);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.quadraticCurveTo(lerp(sx, tx, 0.5) - Math.cos(rig.ra[j]) * bodyLen * 0.06, lerp(sy, ty, 0.5), tx, ty);
+          ctx.stroke();
+        }
+        return;
+      }
+
+      if (sid === 'discus_turquoise') {
+        const dTipX = rig.dx[N - 2] + rig.dnx[N - 2] * bodyLen * 0.28;
+        const dTipY = rig.dy[N - 2] + rig.dny[N - 2] * bodyLen * 0.28;
+        this._drawFlowingFin(ctx, rig.dx[1], rig.dy[1], dTipX, dTipY, rig.dx[2] + rig.dnx[2] * bodyLen * 0.34, rig.dy[2] + rig.dny[2] * bodyLen * 0.34, dTipX, dTipY, rig.dx[N - 1], rig.dy[N - 1], finColor, 5, rayColor);
+        const vTipX = rig.vx[N - 2] - rig.dnx[N - 2] * bodyLen * 0.28;
+        const vTipY = rig.vy[N - 2] - rig.dny[N - 2] * bodyLen * 0.28;
+        this._drawFlowingFin(ctx, rig.vx[1], rig.vy[1], vTipX, vTipY, rig.vx[2] - rig.dnx[2] * bodyLen * 0.34, rig.vy[2] - rig.dny[2] * bodyLen * 0.34, vTipX, vTipY, rig.vx[N - 1], rig.vy[N - 1], finColor, 5, rayColor);
+        return;
+      }
+
+      if (sid === 'clownfish_nemo' || sid === 'corydoras_panda' || sid === 'puffer_golden') {
+        const bx = rig.dx[1];
+        const by = rig.dy[1];
+        const tipX = rig.dx[2] + rig.dnx[2] * bodyLen * 0.22;
+        const tipY = rig.dy[2] + rig.dny[2] * bodyLen * 0.22;
+        const dFill = sid === 'corydoras_panda' ? '#1e293b' : finColor;
+        this._drawFlowingFin(ctx, bx, by, tipX, tipY, rig.dx[2] + rig.dnx[2] * bodyLen * 0.26, rig.dy[2] + rig.dny[2] * bodyLen * 0.26, tipX, tipY, rig.dx[3], rig.dy[3], dFill, 3, rayColor);
+        return;
+      }
+
       if (sid === 'ranchu_goldfish') {
         // Authentic Ranchu has NO dorsal fin, only small rounded anal fin
         const idx = N - 2;
@@ -2746,6 +2961,92 @@
           );
           ctx.fill();
         }
+      } else if (sid === 'clownfish_nemo') {
+        // 3 crisp pearl-white vertical saddle bands with charcoal border
+        const bands = [1, 2, 4];
+        ctx.lineCap = 'butt';
+        for (let b = 0; b < bands.length; b++) {
+          const j = Math.min(N - 1, bands[b]);
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = bodyLen * (b === 1 ? 0.088 : 0.068);
+          ctx.beginPath();
+          ctx.moveTo(lerp(rig.dx[j], rig.vx[j], 0.06), lerp(rig.dy[j], rig.vy[j], 0.06));
+          ctx.lineTo(lerp(rig.vx[j], rig.dx[j], 0.06), lerp(rig.vy[j], rig.dy[j], 0.06));
+          ctx.stroke();
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = bodyLen * (b === 1 ? 0.062 : 0.044);
+          ctx.beginPath();
+          ctx.moveTo(lerp(rig.dx[j], rig.vx[j], 0.08), lerp(rig.dy[j], rig.vy[j], 0.08));
+          ctx.lineTo(lerp(rig.vx[j], rig.dx[j], 0.08), lerp(rig.vy[j], rig.dy[j], 0.08));
+          ctx.stroke();
+        }
+      } else if (sid === 'corydoras_panda') {
+        // Velvety panda eye-mask band + caudal peduncle patch
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineCap = 'butt';
+        ctx.lineWidth = bodyLen * 0.09;
+        ctx.beginPath();
+        ctx.moveTo(lerp(rig.dx[0], rig.vx[0], 0.08), lerp(rig.dy[0], rig.vy[0], 0.08));
+        ctx.lineTo(lerp(rig.vx[0], rig.dx[0], 0.14), lerp(rig.vy[0], rig.dy[0], 0.14));
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(rig.rx[N - 2], rig.ry[N - 2], bodyLen * 0.07, 0, TWO_PI);
+        ctx.fill();
+      } else if (sid === 'puffer_golden') {
+        // Adorable olive-gold speckles + radiating spines when puffed!
+        ctx.fillStyle = rgbaStr('#78350f', 0.45);
+        for (let s = 0; s < 6; s++) {
+          const j = 1 + (s % (N - 2));
+          const lat = ((s % 2 === 0 ? 1 : -1) * 0.07) * bodyLen;
+          ctx.beginPath();
+          ctx.arc(rig.rx[j] + rig.dnx[j] * lat, rig.ry[j] + rig.dny[j] * lat, bodyLen * 0.025, 0, TWO_PI);
+          ctx.fill();
+        }
+        if (fish.puffTimer > 0) {
+          ctx.strokeStyle = '#fef9c3';
+          ctx.lineWidth = 1.6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let j = 1; j < N - 1; j++) {
+            const spLen = bodyLen * 0.085;
+            ctx.moveTo(rig.dx[j], rig.dy[j]);
+            ctx.lineTo(rig.dx[j] + rig.dnx[j] * spLen, rig.dy[j] + rig.dny[j] * spLen);
+            ctx.moveTo(rig.vx[j], rig.vy[j]);
+            ctx.lineTo(rig.vx[j] - rig.dnx[j] * spLen, rig.vy[j] - rig.dny[j] * spLen);
+          }
+          ctx.stroke();
+        }
+      } else if (sid === 'discus_turquoise') {
+        // Luminous electric turquoise horizontal wavy striations
+        ctx.strokeStyle = rgbaStr('#5eead4', 0.65 + vibrancy * 0.25);
+        ctx.lineWidth = Math.max(1.2, bodyLen * 0.024);
+        ctx.lineCap = 'round';
+        for (let row = -2; row <= 2; row++) {
+          ctx.beginPath();
+          for (let j = 0; j < N - 1; j++) {
+            const frac = row * 0.075;
+            const px = rig.rx[j] + rig.dnx[j] * bodyLen * frac;
+            const py = rig.ry[j] + rig.dny[j] * bodyLen * frac;
+            if (j === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+      } else if (sid === 'lionfish_royal') {
+        // Dramatic crimson & cream vertical zebra stripes
+        const stripes = [0, 1, 2, 3, 4];
+        ctx.strokeStyle = '#fff1f2';
+        ctx.lineCap = 'butt';
+        for (let b = 0; b < stripes.length; b++) {
+          const j = Math.min(N - 1, stripes[b]);
+          ctx.lineWidth = bodyLen * 0.036;
+          ctx.beginPath();
+          ctx.moveTo(lerp(rig.dx[j], rig.vx[j], 0.08), lerp(rig.dy[j], rig.vy[j], 0.08));
+          ctx.lineTo(lerp(rig.vx[j], rig.dx[j], 0.08), lerp(rig.vy[j], rig.dy[j], 0.08));
+          ctx.stroke();
+        }
       } else if (sid === 'koi_tancho') {
         // Iconic crimson Tancho crown circle centered on head
         const hx = lerp(rig.rx[0], rig.rx[1], 0.22) + rig.dnx[0] * bodyLen * 0.04;
@@ -2867,7 +3168,7 @@
           ctx.arc(wx - wr * 0.25, wy - wr * 0.25, wr * 0.35, 0, TWO_PI);
           ctx.fill();
         }
-      } else if (sid === 'koi_kohaku' || sid === 'koi_tancho') {
+      } else if (sid === 'koi_kohaku' || sid === 'koi_tancho' || sid === 'corydoras_panda') {
         // Subtle twin whisker barbels
         ctx.strokeStyle = rgbaStr(pal.secondary, 0.72);
         ctx.lineWidth = 1.1;
@@ -2908,7 +3209,8 @@
       // Pectoral fin anchored at gill/joint 1
       const px = rig.rx[1] - rig.dnx[1] * bodyLen * 0.05;
       const py = rig.ry[1] - rig.dny[1] * bodyLen * 0.05;
-      const pecLen = (sid === 'arowana_red' || sid === 'arowana_gold') ? bodyLen * 0.34
+      const pecLen = sid === 'lionfish_royal' ? bodyLen * 0.48
+        : (sid === 'arowana_red' || sid === 'arowana_gold') ? bodyLen * 0.34
         : (sid === 'koi_kohaku' || sid === 'koi_tancho') ? bodyLen * 0.28
         : bodyLen * 0.22;
 
