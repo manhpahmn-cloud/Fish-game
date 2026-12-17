@@ -89,7 +89,21 @@
       foods: {},
       drops: {},
       players: {},
-      chat: []
+      chat: [],
+      environment: {
+        timeMode: 'auto',
+        theme: 'deep_ocean',
+        unlockedThemes: ['deep_ocean'],
+        coralPositions: {}
+      },
+      worldEvent: null,
+      eggs: {},
+      quests: {
+        progress: { feeds: 0, collects: 0, hearts: 0, eventsOrBreeds: 0 },
+        claimed: {}
+      },
+      unlockedMythics: [],
+      aiFreeCredits: 1
     };
   }
 
@@ -138,6 +152,12 @@
       this._lastChatSig = '';
       this._lastShopSig = '';
       this._lastPlayersSig = '';
+      this._lastQuestsSig = '';
+      this._draggingCoralId = null;
+      this._coralDragMoved = false;
+      this._lastEventSpawnAt = Date.now() - 45000;
+      this._lastRainDropAt = 0;
+      this._lastSynergyChimeAt = 0;
       this._previewState = starterStateFactory('PREVIEW', 'demo');
 
       this.mp = new Aquarium.Multiplayer({
@@ -169,7 +189,17 @@
         onBuyCoral: (coralId) => this.buyCoral(coralId),
         onBuyFood: (foodId) => this.buyFood(foodId),
         onToggleBots: (enabled) => this.toggleBots(enabled),
-        onLeaveRoom: () => this.leaveRoom()
+        onLeaveRoom: () => this.leaveRoom(),
+        onCycleTimeMode: () => this.cycleTimeMode(),
+        onSelectTheme: (themeId) => this.selectOrBuyTheme(themeId),
+        onCapturePhoto: () => this.capturePhoto(),
+        onBreedFishes: (aId, bId) => this.breedFishes(aId, bId),
+        onDesignAIFish: (prompt) => this.designAIFish(prompt),
+        onAdoptAIFish: (spec) => this.adoptAIFish(spec),
+        onAskAI: (q, focusFishId) => this.askAI(q, focusFishId),
+        onUpdateFishMeta: (fishId, patch) => this.updateFishMeta(fishId, patch),
+        onClaimQuest: (questId) => this.claimQuest(questId),
+        onTriggerEvent: (type) => this.triggerWorldEvent(type)
       });
     }
 
@@ -203,6 +233,15 @@
         }
 
         const state = this._getActiveState();
+        if (this._draggingCoralId && state) {
+          this._coralDragMoved = true;
+          state.environment = state.environment || { coralPositions: {} };
+          state.environment.coralPositions = state.environment.coralPositions || {};
+          state.environment.coralPositions[this._draggingCoralId] = clamp(norm.nx, 0.09, 0.91);
+          this.canvas.style.cursor = 'grabbing';
+          return;
+        }
+
         const fishId = this.art.hitTestFish(norm.nx, norm.ny);
         if (fishId && state && state.fishes && state.fishes[fishId]) {
           if (this.ui && typeof this.ui.showFishTooltip === 'function') {
@@ -214,11 +253,54 @@
             this.ui.hideFishTooltip();
           }
           const dropId = this.art.hitTestDrop(norm.nx, norm.ny);
-          if (dropId) {
+          const jellyId = this.art.hitTestWorldEntity ? this.art.hitTestWorldEntity(norm.nx, norm.ny, state) : null;
+          const coralId = norm.ny > 0.72 && this.art.hitTestCoral ? this.art.hitTestCoral(norm.nx, norm.ny, state) : null;
+          if (dropId || jellyId) {
             this.canvas.style.cursor = 'pointer';
+          } else if (coralId) {
+            this.canvas.style.cursor = 'grab';
           } else {
             this.canvas.style.cursor = this.clickMode === 'feed' ? 'crosshair' : 'default';
           }
+        }
+      };
+
+      this._onPointerDown = (e) => {
+        if (!this.joined) return;
+        const norm = this.art.screenToNorm(e.clientX, e.clientY);
+        const state = this._getActiveState();
+        if (norm.ny > 0.72 && !this.art.hitTestDrop(norm.nx, norm.ny) && !this.art.hitTestEgg(norm.nx, norm.ny, state)) {
+          const cid = this.art.hitTestCoral(norm.nx, norm.ny, state);
+          if (cid) {
+            this._draggingCoralId = cid;
+            this._coralDragMoved = false;
+            this.art.setDraggingCoral(cid);
+          }
+        }
+      };
+
+      this._onPointerUp = () => {
+        if (!this._draggingCoralId) return;
+        const cid = this._draggingCoralId;
+        this._draggingCoralId = null;
+        this.art.setDraggingCoral(null);
+        const state = this._getActiveState();
+        if (this._coralDragMoved && state && state.environment && state.environment.coralPositions) {
+          this.mp.updateEnvironment({ coralPositions: state.environment.coralPositions });
+          this.mp.sendRipple(state.environment.coralPositions[cid] || 0.5, 0.88, '#38bdf8');
+          if (this.ui && typeof this.ui.showToast === 'function') {
+            this.ui.showToast('Đã dời vị trí san hô!', 'success');
+          }
+        }
+      };
+
+      this._onDblClick = (e) => {
+        if (!this.joined) return;
+        const norm = this.art.screenToNorm(e.clientX, e.clientY);
+        const state = this._getActiveState();
+        const fishId = this.art.hitTestFish(norm.nx, norm.ny);
+        if (fishId && state && state.fishes && state.fishes[fishId] && this.ui && typeof this.ui.showFishModal === 'function') {
+          this.ui.showFishModal(state.fishes[fishId]);
         }
       };
 
@@ -234,6 +316,10 @@
 
       this._onCanvasClick = (e) => {
         if (!this.joined) return;
+        if (this._coralDragMoved) {
+          this._coralDragMoved = false;
+          return;
+        }
         if (this.audio && typeof this.audio.unlock === 'function') {
           this.audio.unlock();
         }
@@ -245,6 +331,9 @@
       };
 
       this.canvas.addEventListener('pointermove', this._onPointerMove);
+      this.canvas.addEventListener('pointerdown', this._onPointerDown);
+      window.addEventListener('pointerup', this._onPointerUp);
+      this.canvas.addEventListener('dblclick', this._onDblClick);
       this.canvas.addEventListener('pointerleave', this._onPointerLeave);
       this.canvas.addEventListener('click', this._onCanvasClick);
     }
@@ -428,10 +517,285 @@
       if (!this.joined) return;
       const trimmed = (text || '').trim();
       if (!trimmed) return;
+      if (trimmed.toLowerCase().startsWith('/ai')) {
+        const q = trimmed.slice(3).trim() || 'Tình hình thủy cung hôm nay thế nào?';
+        this.mp.sendChat(trimmed, false);
+        this.askAI(q, null);
+        return;
+      }
       this.mp.sendChat(trimmed, false);
       if (this.audio && typeof this.audio.playEmote === 'function') {
         this.audio.playEmote();
       }
+    }
+
+    async askAI(question, focusFishId) {
+      if (!this.joined) return;
+      const state = this.mp.getState();
+      const focusFish = (focusFishId && state && state.fishes) ? state.fishes[focusFishId] : null;
+      if (!Aquarium.AI || typeof Aquarium.AI.askAquaGuide !== 'function') return;
+      const res = await Aquarium.AI.askAquaGuide(question, state, focusFish);
+      if (res && res.reply) {
+        const speaker = focusFish ? ('🐟 ' + focusFish.name) : ('✨ Gemini Thủy Cung' + (res.source === 'local' ? ' (Nội bộ)' : ''));
+        this.mp.sendAIMessage(res.reply, speaker);
+        if (this.audio && typeof this.audio.playAISparkle === 'function') {
+          this.audio.playAISparkle();
+        }
+      }
+    }
+
+    async designAIFish(prompt) {
+      if (!Aquarium.AI || typeof Aquarium.AI.designFish !== 'function') return null;
+      const res = await Aquarium.AI.designFish(prompt);
+      if (this.audio && typeof this.audio.playAISparkle === 'function') {
+        this.audio.playAISparkle();
+      }
+      return res;
+    }
+
+    adoptAIFish(spec) {
+      if (!this.joined || !spec) return false;
+      const state = this.mp.getState();
+      if (!state) return false;
+      const hasCredit = (Number(state.aiFreeCredits) || 0) > 0;
+      const costCoins = hasCredit ? 0 : 90;
+      const costPearls = hasCredit ? 0 : 1;
+
+      if (!hasCredit && ((state.pool.coins || 0) < costCoins || (state.pool.pearls || 0) < costPearls)) {
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('Cần 90 Xu & 1 Ngọc để tạo thêm cá AI!', 'warn');
+        }
+        return false;
+      }
+
+      const newFish = createFishRecord(spec.baseTemplate || 'betta_halfmoon', spec.name || 'Linh Ngư AI', this._getLocalPlayerName(), {
+        growth: 0.92,
+        vibrancy: 0.92,
+        hunger: 90,
+        happiness: 98
+      });
+      newFish.customSpec = spec;
+      newFish.backstory = spec.backstory || '';
+
+      const ok = this.mp.createCustomFish({
+        fish: newFish,
+        costCoins,
+        costPearls,
+        useFreeCredit: hasCredit,
+        buyerName: this._getLocalPlayerName()
+      });
+
+      if (ok) {
+        if (this.audio && typeof this.audio.playPurchase === 'function') this.audio.playPurchase();
+        this.art.spawnSparkle(newFish.nx, newFish.ny, (spec.palette && spec.palette.glow) || '#a78bfa', 22);
+        this.art.spawnFloatingText(newFish.nx, Math.max(0.12, newFish.ny - 0.05), '✨ ' + newFish.name, '#e0f2fe');
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('Đã thả cá AI "' + newFish.name + '" vào thủy cung!', 'success');
+        }
+        this._handleStateChange(this.mp.getState(), true);
+      }
+      return ok;
+    }
+
+    cycleTimeMode() {
+      if (!this.joined) return;
+      const state = this.mp.getState();
+      const modes = Aquarium.TIME_MODES || [{ id: 'auto', label: 'Tự động', icon: '🌓' }];
+      const cur = (state && state.environment && state.environment.timeMode) || 'auto';
+      const idx = modes.findIndex((m) => m.id === cur);
+      const next = modes[(idx + 1) % modes.length];
+      this.mp.updateEnvironment({ timeMode: next.id });
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast(next.icon + ' Chế độ ánh sáng: ' + next.label, 'info');
+      }
+      this._handleStateChange(this.mp.getState(), true);
+    }
+
+    selectOrBuyTheme(themeId) {
+      if (!this.joined) return;
+      const themeDef = Aquarium.THEMES && Aquarium.THEMES[themeId];
+      const state = this.mp.getState();
+      if (!themeDef || !state) return;
+      const unlocked = (state.environment && state.environment.unlockedThemes) || ['deep_ocean'];
+      if (unlocked.includes(themeId)) {
+        this.mp.updateEnvironment({ theme: themeId });
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('Đã chuyển sang bể: ' + themeDef.name, 'success');
+        }
+      } else {
+        const ok = this.mp.buyTheme(themeId, themeDef.priceCoins || 0, themeDef.pricePearls || 0, this._getLocalPlayerName());
+        if (!ok) {
+          if (this.ui && typeof this.ui.showToast === 'function') {
+            this.ui.showToast('Quỹ chung chưa đủ Xu hoặc Ngọc trai!', 'warn');
+          }
+          return;
+        }
+        if (this.audio && typeof this.audio.playPurchase === 'function') this.audio.playPurchase();
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('Đã mở khóa ' + themeDef.name + '!', 'success');
+        }
+      }
+      this._handleStateChange(this.mp.getState(), true);
+    }
+
+    capturePhoto() {
+      if (!this.art || typeof this.art.capturePhoto !== 'function') return;
+      const state = this._getActiveState();
+      const dataUrl = this.art.capturePhoto(state, { roomId: this.mp.getRoomId() || 'AQUA' });
+      if (this.audio && typeof this.audio.playShutter === 'function') this.audio.playShutter();
+      if (this.ui && typeof this.ui.flashCamera === 'function') this.ui.flashCamera();
+      try {
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = 'thuy-cung-' + (this.mp.getRoomId() || 'demo') + '.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } catch (_) {}
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast('📸 Đã lưu ảnh kỷ niệm thủy cung!', 'success');
+      }
+    }
+
+    breedFishes(parentAId, parentBId) {
+      if (!this.joined) return false;
+      const state = this.mp.getState();
+      if (!state || !state.fishes) return false;
+      const a = state.fishes[parentAId];
+      const b = state.fishes[parentBId];
+      if (!a || !b || parentAId === parentBId) {
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('Hãy chọn 2 chú cá khác nhau để lai tạo!', 'warn');
+        }
+        return false;
+      }
+      if ((a.growth || 0) < 0.95 || (b.growth || 0) < 0.95 || (a.vibrancy || 0) < 0.75 || (b.vibrancy || 0) < 0.75) {
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('Cả 2 cá bố mẹ cần đạt 95% Kích thước & 75% Sắc màu!', 'warn');
+        }
+        return false;
+      }
+      if ((state.pool.coins || 0) < 100 || (state.pool.pearls || 0) < 2) {
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('Cần 100 Xu & 2 Ngọc để ấp Trứng Cá Lai!', 'warn');
+        }
+        return false;
+      }
+
+      const spec = Aquarium.AI ? Aquarium.AI.createHybridSpec(a, b) : null;
+      if (!spec) return false;
+
+      const ok = this.mp.applyPurchase({
+        costCoins: 100,
+        costPearls: 2,
+        buyerName: this._getLocalPlayerName()
+      });
+      if (!ok) return false;
+
+      const egg = {
+        id: makeId('egg'),
+        parentAName: a.name,
+        parentBName: b.name,
+        customSpec: spec,
+        nx: clamp(0.24 + Math.random() * 0.52, 0.14, 0.86),
+        ny: 0.87,
+        createdAt: Date.now(),
+        hatchAt: Date.now() + 18000,
+        ownerName: this._getLocalPlayerName()
+      };
+      this.mp.addEgg(egg);
+      if (this.audio && typeof this.audio.playPurchase === 'function') this.audio.playPurchase();
+      this.art.spawnSparkle(egg.nx, 0.86, '#f472b6', 18);
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast('🥚 Đã ấp Trứng Cá Lai dưới đáy bể! Click vào trứng để ấp nhanh.', 'success');
+      }
+      this._handleStateChange(this.mp.getState(), true);
+      return true;
+    }
+
+    updateFishMeta(fishId, patch) {
+      if (!this.joined || !fishId) return;
+      this.mp.updateFishMeta(fishId, patch);
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast('Đã cập nhật hồ sơ cá!', 'success');
+      }
+    }
+
+    claimQuest(questId) {
+      if (!this.joined || !questId) return;
+      const state = this.mp.getState();
+      const qDef = (Aquarium.QUESTS || []).find((q) => q.id === questId);
+      if (!state || !qDef) return;
+      const prog = (state.quests && state.quests.progress && state.quests.progress[qDef.metric]) || 0;
+      if (prog < qDef.target) {
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('Nhiệm vụ chưa hoàn thành!', 'warn');
+        }
+        return;
+      }
+      const ok = this.mp.claimQuestReward(
+        qDef.id,
+        qDef.rewardCoins,
+        qDef.rewardPearls,
+        qDef.unlocksMythic,
+        this._getLocalPlayerName()
+      );
+      if (ok) {
+        if (this.audio && typeof this.audio.playPurchase === 'function') this.audio.playPurchase();
+        if (this.ui && typeof this.ui.showToast === 'function') {
+          this.ui.showToast('🎯 Nhận thưởng +' + qDef.rewardCoins + ' Xu, +' + qDef.rewardPearls + ' Ngọc!', 'success');
+        }
+        this._handleStateChange(this.mp.getState(), true);
+      }
+    }
+
+    triggerWorldEvent(forceType) {
+      if (!this.joined) return;
+      const state = this.mp.getState();
+      if (!state || (state.worldEvent && !state.worldEvent.resolved)) return;
+      const type = forceType || (Math.random() < 0.5 ? 'pearl_rain' : 'shadow_jelly');
+      const now = Date.now();
+      let ev;
+      if (type === 'pearl_rain') {
+        ev = {
+          id: makeId('evt'),
+          type: 'pearl_rain',
+          startedAt: now,
+          endsAt: now + 20000,
+          progress: 0,
+          target: 6,
+          entities: [],
+          resolved: false
+        };
+        this.mp.sendChat('🌧️ Sự kiện Mưa Ngọc Trai bắt đầu! Cả phòng cùng nhặt ngọc trong 20 giây!', true);
+      } else {
+        const entities = [];
+        for (let i = 0; i < 3; i++) {
+          entities.push({
+            id: 'jelly_' + i + '_' + now,
+            nx: 0.22 + i * 0.28,
+            ny: 0.26 + (i % 2) * 0.16,
+            vx: (Math.random() - 0.5) * 0.05,
+            vy: (Math.random() - 0.5) * 0.03,
+            hp: 3,
+            maxHp: 3
+          });
+        }
+        ev = {
+          id: makeId('evt'),
+          type: 'shadow_jelly',
+          startedAt: now,
+          endsAt: now + 30000,
+          progress: 0,
+          target: 3,
+          entities: entities,
+          resolved: false
+        };
+        this.mp.sendChat('🪼 Sứa Bóng Đêm xuất hiện! Cùng click trực tiếp vào sứa để đẩy lui & nhận thưởng!', true);
+      }
+      this._lastEventSpawnAt = now;
+      this.mp.setWorldEvent(ev);
+      if (this.audio && typeof this.audio.playEventStart === 'function') this.audio.playEventStart();
     }
 
     buyFish(speciesId) {
@@ -439,6 +803,16 @@
       const spec = Aquarium.SPECIES && Aquarium.SPECIES[speciesId];
       const state = this.mp.getState();
       if (!spec || !state || !state.pool) return;
+
+      if (spec.questId) {
+        const unlocked = Array.isArray(state.unlockedMythics) ? state.unlockedMythics : [];
+        if (unlocked.indexOf(speciesId) === -1) {
+          if (this.ui && typeof this.ui.showToast === 'function') {
+            this.ui.showToast('Hãy hoàn thành Nhiệm Vụ Cộng Tác để mở khóa loài Huyền Thoại này!', 'warn');
+          }
+          return;
+        }
+      }
 
       if ((state.pool.coins || 0) < spec.priceCoins || (state.pool.pearls || 0) < spec.pricePearls) {
         if (this.ui && typeof this.ui.showToast === 'function') {
@@ -574,12 +948,47 @@
       const localId = this.mp.getLocalPlayerId();
       const localName = this._getLocalPlayerName();
 
+      // 0. Priority: Repel World Event Shadow Jellyfish
+      const jellyId = this.art.hitTestWorldEntity ? this.art.hitTestWorldEntity(nx, ny, state) : null;
+      if (jellyId) {
+        const res = this.mp.hitWorldEntity(jellyId);
+        if (res.hit) {
+          this.mp.sendRipple(nx, ny, '#c084fc');
+          this.art.spawnSparkle(nx, ny, '#e879f9', 12);
+          if (this.audio && typeof this.audio.playJellyHit === 'function') this.audio.playJellyHit();
+          if (res.eventCompleted) {
+            this._rewardWorldEventSuccess(state, 'Đã đẩy lui toàn bộ Sứa Bóng Đêm! +120 Xu & +2 Ngọc cho Quỹ chung!');
+          }
+        }
+        return;
+      }
+
+      // 0b. Priority: Tap Hybrid Egg to speed up hatching
+      const eggId = this.art.hitTestEgg ? this.art.hitTestEgg(nx, ny, state) : null;
+      if (eggId) {
+        this.mp.boostEgg(eggId, 4000);
+        this.art.spawnSparkle(nx, ny, '#f9a8d4', 10);
+        this.art.spawnFloatingText(nx, Math.max(0.12, ny - 0.04), '⚡ Ấp nhanh!', '#fbcfe8');
+        if (this.audio && typeof this.audio.playPearl === 'function') this.audio.playPearl();
+        return;
+      }
+
       // 1. Priority: Claim drop
       const dropId = this.art.hitTestDrop(nx, ny);
       if (dropId) {
         const drop = state.drops && state.drops[dropId];
         const claimed = this.mp.claimDrop(dropId, localId, localName);
         if (claimed) {
+          this.mp.recordQuestMetric('collects', 1);
+          if (state.worldEvent && state.worldEvent.type === 'pearl_rain' && !state.worldEvent.resolved) {
+            state.worldEvent.progress = (state.worldEvent.progress || 0) + 1;
+            if (state.worldEvent.progress >= (state.worldEvent.target || 6)) {
+              state.worldEvent.resolved = true;
+              this._rewardWorldEventSuccess(state, 'Cả phòng hoàn thành Mưa Ngọc Trai! +100 Xu & +2 Ngọc!');
+            } else {
+              this.mp.setWorldEvent(state.worldEvent);
+            }
+          }
           if (this.audio) {
             if (drop && drop.kind === 'pearl' && typeof this.audio.playPearl === 'function') {
               this.audio.playPearl();
@@ -601,6 +1010,7 @@
         }
         if (targetFishId) {
           this.mp.sendHeart(targetFishId, nx, ny);
+          this.mp.recordQuestMetric('hearts', 1);
           this.art.triggerFishWiggle(targetFishId);
           if (this.audio && typeof this.audio.playHeart === 'function') {
             this.audio.playHeart();
@@ -645,6 +1055,7 @@
 
         this.mp.addFood(pellet);
         this.mp.incrementStat(localId, 'feeds', 1);
+        this.mp.recordQuestMetric('feeds', 1);
 
         const remainingStock = this._getFoodCount(this.mp.getState() || state, foodId);
         if (foodId !== 'basic' && remainingStock <= 0) {
@@ -769,11 +1180,22 @@
       const corals = Array.isArray(state.corals) ? state.corals : [];
       const stock = state.foodStock || {};
       const fishCount = state.fishes ? Object.keys(state.fishes).length : 0;
-      const shopSig = pool.coins + ':' + pool.pearls + ':' + corals.join(',') + ':' + (stock.bloodworm || 0) + ':' + (stock.royal_algae || 0) + ':' + fishCount;
+      const env = state.environment || {};
+      const eggsCount = state.eggs ? Object.keys(state.eggs).length : 0;
+      const shopSig = pool.coins + ':' + pool.pearls + ':' + corals.join(',') + ':' + (stock.bloodworm || 0) + ':' + (stock.royal_algae || 0) + ':' + fishCount + ':' + (env.theme || '') + ':' + eggsCount + ':' + (state.aiFreeCredits || 0) + ':' + (state.unlockedMythics || []).join(',');
       if (force || shopSig !== this._lastShopSig) {
         this._lastShopSig = shopSig;
         if (typeof this.ui.renderShop === 'function') {
           this.ui.renderShop(state);
+        }
+      }
+
+      const q = state.quests || { progress: {}, claimed: {} };
+      const qSig = JSON.stringify(q);
+      if (force || qSig !== this._lastQuestsSig) {
+        this._lastQuestsSig = qSig;
+        if (typeof this.ui.renderQuests === 'function') {
+          this.ui.renderQuests(state);
         }
       }
 
@@ -989,6 +1411,10 @@
         const isAuthoritative = !this.joined || this.mp.isHost();
 
         this._simulateFishes(state, dt, now, isAuthoritative);
+        this._updateSynergyZones(state, now);
+        if (this.joined && isAuthoritative) {
+          this._simulateWorldEventsAndEggs(state, dt, now);
+        }
 
         if (this.joined && isAuthoritative && now - this._lastSnapshotAt >= 220) {
           this._lastSnapshotAt = now;
@@ -1024,8 +1450,13 @@
       }
       if (this.canvas) {
         if (this._onPointerMove) this.canvas.removeEventListener('pointermove', this._onPointerMove);
+        if (this._onPointerDown) this.canvas.removeEventListener('pointerdown', this._onPointerDown);
+        if (this._onDblClick) this.canvas.removeEventListener('dblclick', this._onDblClick);
         if (this._onPointerLeave) this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
         if (this._onCanvasClick) this.canvas.removeEventListener('click', this._onCanvasClick);
+      }
+      if (this._onPointerUp) {
+        window.removeEventListener('pointerup', this._onPointerUp);
       }
       if (this.mp && typeof this.mp.leaveRoom === 'function') {
         this.mp.leaveRoom();
@@ -1067,6 +1498,122 @@
 
       return Object.keys(state.fishes).length;
     }
+
+    _rewardWorldEventSuccess(state, chatText) {
+      this.mp.addPoolBonus(110, 2);
+      this.mp.setWorldEvent(null);
+      this.mp.recordQuestMetric('eventsOrBreeds', 1);
+      this.mp.sendChat('🎉 ' + chatText, true);
+      if (this.audio && typeof this.audio.playPurchase === 'function') this.audio.playPurchase();
+      if (this.ui && typeof this.ui.showToast === 'function') {
+        this.ui.showToast(chatText, 'success');
+      }
+      this._handleStateChange(this.mp.getState(), true);
+    }
+
+    _updateSynergyZones(state, now) {
+      if (!state || !state.players || !this.art) return;
+      const activeCursors = [];
+      const players = Object.values(state.players);
+      for (let i = 0; i < players.length; i++) {
+        const p = players[i];
+        if (p && p.online && p.cursor && p.cursor.active) {
+          activeCursors.push(p.cursor);
+        }
+      }
+      const zones = [];
+      for (let i = 0; i < activeCursors.length; i++) {
+        for (let j = i + 1; j < activeCursors.length; j++) {
+          const a = activeCursors[i];
+          const b = activeCursors[j];
+          const dist = Math.hypot(a.nx - b.nx, a.ny - b.ny);
+          if (dist < 0.14) {
+            zones.push({ nx: (a.nx + b.nx) * 0.5, ny: (a.ny + b.ny) * 0.5 });
+          }
+        }
+      }
+      this.art.setSynergyZones(zones);
+      if (zones.length > 0 && now - this._lastSynergyChimeAt > 9000) {
+        this._lastSynergyChimeAt = now;
+        if (this.audio && typeof this.audio.playResonance === 'function') this.audio.playResonance();
+        if (state.fishes) {
+          const z = zones[0];
+          Object.values(state.fishes).forEach((f) => {
+            if (f && Math.hypot(f.nx - z.nx, f.ny - z.ny) < 0.16) {
+              f.vibrancy = Math.min(1.0, (f.vibrancy || 0.75) + 0.02);
+              f.happiness = Math.min(100, (f.happiness || 80) + 5);
+            }
+          });
+        }
+      }
+    }
+
+    _simulateWorldEventsAndEggs(state, dt, now) {
+      // 1. Egg hatching
+      if (state.eggs) {
+        const eggIds = Object.keys(state.eggs);
+        for (let i = 0; i < eggIds.length; i++) {
+          const egg = state.eggs[eggIds[i]];
+          if (!egg) continue;
+          if (now >= (egg.hatchAt || 0)) {
+            const spec = egg.customSpec || {};
+            const baby = createFishRecord(spec.baseTemplate || 'betta_halfmoon', spec.name || 'Cá Lai Tinh Tú', egg.ownerName || 'Cộng Tác', {
+              nx: egg.nx || 0.5,
+              ny: 0.78,
+              growth: 0.85,
+              vibrancy: 0.94,
+              hunger: 90,
+              happiness: 100
+            });
+            baby.customSpec = spec;
+            baby.backstory = spec.backstory || '';
+            this.mp.hatchEgg(eggIds[i], baby);
+            this.mp.recordQuestMetric('eventsOrBreeds', 1);
+            this.art.spawnSparkle(baby.nx, baby.ny, (spec.palette && spec.palette.glow) || '#fde047', 24);
+            this.art.spawnFloatingText(baby.nx, 0.74, '🐣 Nở bé ' + baby.name + '!', '#fde047');
+            if (this.audio && typeof this.audio.playHatch === 'function') this.audio.playHatch();
+          }
+        }
+      }
+
+      // 2. World events lifecycle
+      const ev = state.worldEvent;
+      if (!ev) {
+        if (now - this._lastEventSpawnAt > 95000) {
+          this.triggerWorldEvent();
+        }
+        return;
+      }
+
+      if (ev.resolved) return;
+      if (now >= ev.endsAt) {
+        this.mp.setWorldEvent(null);
+        this.mp.sendChat('⏳ Sự kiện đã kết thúc!', true);
+        return;
+      }
+
+      if (ev.type === 'pearl_rain' && now - this._lastRainDropAt > 1600) {
+        this._lastRainDropAt = now;
+        this.mp.spawnDrop({
+          id: makeId('drop'),
+          kind: 'pearl',
+          value: 1,
+          nx: 0.12 + Math.random() * 0.76,
+          ny: 0.12,
+          createdAt: now,
+          collectedBy: null
+        });
+      } else if (ev.type === 'shadow_jelly' && Array.isArray(ev.entities)) {
+        for (let i = 0; i < ev.entities.length; i++) {
+          const ent = ev.entities[i];
+          if (!ent || ent.hp <= 0) continue;
+          ent.nx += (ent.vx || 0.02) * dt;
+          ent.ny += (ent.vy || 0.01) * dt;
+          if (ent.nx < 0.12 || ent.nx > 0.88) ent.vx = -(ent.vx || 0.02);
+          if (ent.ny < 0.18 || ent.ny > 0.72) ent.vy = -(ent.vy || 0.01);
+        }
+      }
+    }
   }
 
   Aquarium.Game = Game;
@@ -1077,6 +1624,12 @@
       return Aquarium.game.debugSpawnFishes(count);
     }
     return 0;
+  };
+
+  Aquarium.triggerWorldEvent = function (type) {
+    if (Aquarium.game && typeof Aquarium.game.triggerWorldEvent === 'function') {
+      Aquarium.game.triggerWorldEvent(type);
+    }
   };
 })(window);
 

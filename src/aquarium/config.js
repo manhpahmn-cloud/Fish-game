@@ -186,6 +186,50 @@ const FIREBASE_CONFIG = {
         fin: 'rgba(251, 191, 36, 0.78)',
         glow: '#fde047'
       }
+    },
+    leafy_seadragon: {
+      id: 'leafy_seadragon',
+      name: 'Rồng Biển Lá Ngọc',
+      subtitle: 'Huyền thoại ẩn mình với vây lá phát quang kỳ ảo',
+      rarity: 'Huyền thoại',
+      questId: 'quest_hearts',
+      priceCoins: 360,
+      pricePearls: 6,
+      baseSize: 42,
+      speed: 0.072,
+      segments: 7,
+      coinRate: 8.2,
+      pearlChance: 0.36,
+      coinValue: 48,
+      palette: {
+        primary: '#10b981',
+        secondary: '#34d399',
+        accent: '#fde047',
+        fin: 'rgba(52, 211, 153, 0.72)',
+        glow: '#6ee7b7'
+      }
+    },
+    moonlight_manta: {
+      id: 'moonlight_manta',
+      name: 'Cá Đuối Manta Ánh Trăng',
+      subtitle: 'Sải cánh đại dương lấp lánh như dải ngân hà',
+      rarity: 'Huyền thoại',
+      questId: 'quest_special',
+      priceCoins: 450,
+      pricePearls: 8,
+      baseSize: 48,
+      speed: 0.082,
+      segments: 6,
+      coinRate: 7.5,
+      pearlChance: 0.42,
+      coinValue: 58,
+      palette: {
+        primary: '#1d4ed8',
+        secondary: '#38bdf8',
+        accent: '#e0f2fe',
+        fin: 'rgba(56, 189, 248, 0.74)',
+        glow: '#7dd3fc'
+      }
     }
   };
 
@@ -302,6 +346,91 @@ const FIREBASE_CONFIG = {
     '#fb7185',
     '#2dd4bf',
     '#f97316'
+  ];
+
+  Aquarium.THEMES = {
+    deep_ocean: {
+      id: 'deep_ocean',
+      name: 'Đại Dương Sâu',
+      description: 'Ánh sáng khúc xạ xanh lam sâu thẳm và rạn san hô phát quang',
+      priceCoins: 0,
+      pricePearls: 0,
+      previewGrad: 'linear-gradient(135deg, #072a47, #020b16)'
+    },
+    koi_pond: {
+      id: 'koi_pond',
+      name: 'Hồ Koi Lá Sen',
+      description: 'Nước ngọc lục bảo thanh tĩnh với lá sen & hoa súng nổi trên mặt hồ',
+      priceCoins: 80,
+      pricePearls: 0,
+      previewGrad: 'linear-gradient(135deg, #0d4a46, #042224)'
+    },
+    tropical_reef: {
+      id: 'tropical_reef',
+      name: 'Rạn San Hô Nhiệt Đới',
+      description: 'Làn nước lam ngọc rực rỡ, cát sáng ấm áp đầy sức sống',
+      priceCoins: 120,
+      pricePearls: 1,
+      previewGrad: 'linear-gradient(135deg, #0369a1, #0c4a6e)'
+    }
+  };
+
+  Aquarium.ACCESSORIES = {
+    none: { id: 'none', name: 'Không phụ kiện', icon: '—' },
+    crown: { id: 'crown', name: 'Vương miện', icon: '👑' },
+    halo: { id: 'halo', name: 'Hào quang', icon: '✨' },
+    bowtie: { id: 'bowtie', name: 'Nơ biển', icon: '🎀' }
+  };
+
+  Aquarium.TIME_MODES = [
+    { id: 'auto', label: 'Tự động', icon: '🌓' },
+    { id: 'dawn', label: 'Bình minh', icon: '🌅' },
+    { id: 'day', label: 'Ban ngày', icon: '☀️' },
+    { id: 'sunset', label: 'Hoàng hôn', icon: '🌇' },
+    { id: 'night', label: 'Đêm phát quang', icon: '🌙' }
+  ];
+
+  Aquarium.QUESTS = [
+    {
+      id: 'quest_feeds',
+      title: 'Bữa Tiệc Đại Dương',
+      description: 'Cả phòng cùng cho cá ăn 15 lần',
+      metric: 'feeds',
+      target: 15,
+      rewardCoins: 100,
+      rewardPearls: 2,
+      unlocksMythic: null
+    },
+    {
+      id: 'quest_collects',
+      title: 'Thợ Săn Kho Báu',
+      description: 'Cùng thu thập 12 Xu vàng hoặc Ngọc trai',
+      metric: 'collects',
+      target: 12,
+      rewardCoins: 120,
+      rewardPearls: 3,
+      unlocksMythic: null
+    },
+    {
+      id: 'quest_hearts',
+      title: 'Trái Tim Gắn Kết',
+      description: 'Cả phòng thả tim cho cá 10 lần (Mở khóa Rồng Biển Lá Ngọc)',
+      metric: 'hearts',
+      target: 10,
+      rewardCoins: 90,
+      rewardPearls: 2,
+      unlocksMythic: 'leafy_seadragon'
+    },
+    {
+      id: 'quest_special',
+      title: 'Kỳ Quan Cộng Tác',
+      description: 'Hoàn thành 1 Sự kiện Co-op hoặc Lai tạo 1 cá mới (Mở khóa Cá Đuối Manta)',
+      metric: 'eventsOrBreeds',
+      target: 1,
+      rewardCoins: 150,
+      rewardPearls: 3,
+      unlocksMythic: 'moonlight_manta'
+    }
   ];
 })(window);
 

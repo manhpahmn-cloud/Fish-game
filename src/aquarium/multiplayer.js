@@ -732,6 +732,8 @@
       if (fish) {
         fish.happiness = Math.min(100, (Number(fish.happiness) || 50) + 12);
         fish.vibrancy = Math.min(1, (Number(fish.vibrancy) || 0.7) + 0.015);
+        fish.careStats = fish.careStats || {};
+        fish.careStats[this._localPlayerName] = (fish.careStats[this._localPlayerName] || 0) + 1;
       }
 
       const updatedStats = this._applyStatIncrementLocal(this._localPlayerId, 'hearts', 1, 0);
@@ -827,6 +829,313 @@
       this._emitStateChange();
     }
 
+    // ==================== EXTENDED CO-OP, ENVIRONMENT, BREEDING & AI SYNC ====================
+
+    updateEnvironment(patch) {
+      if (!this._state || !patch) return;
+      this._state.environment = Object.assign(
+        { timeMode: 'auto', theme: 'deep_ocean', unlockedThemes: ['deep_ocean'], coralPositions: {} },
+        this._state.environment || {},
+        patch
+      );
+      if (patch.coralPositions) {
+        this._state.environment.coralPositions = Object.assign(
+          {},
+          (this._state.environment.coralPositions || {}),
+          patch.coralPositions
+        );
+      }
+      this._syncPath('environment', this._state.environment, 'SYNC_ENV');
+      this._emitStateChange();
+    }
+
+    buyTheme(themeId, costCoins, costPearls, buyerName) {
+      if (!this._state || !themeId) return false;
+      this._state.pool = this._state.pool || { coins: 0, pearls: 0 };
+      const env = this._state.environment || { timeMode: 'auto', theme: 'deep_ocean', unlockedThemes: ['deep_ocean'], coralPositions: {} };
+      const unlocked = Array.isArray(env.unlockedThemes) ? env.unlockedThemes.slice() : ['deep_ocean'];
+      if (unlocked.includes(themeId)) {
+        this.updateEnvironment({ theme: themeId });
+        return true;
+      }
+      const cCost = Math.max(0, Number(costCoins) || 0);
+      const pCost = Math.max(0, Number(costPearls) || 0);
+      if ((this._state.pool.coins || 0) < cCost || (this._state.pool.pearls || 0) < pCost) return false;
+
+      this._state.pool.coins -= cCost;
+      this._state.pool.pearls -= pCost;
+      unlocked.push(themeId);
+      env.unlockedThemes = unlocked;
+      env.theme = themeId;
+      this._state.environment = env;
+
+      const themeDef = Aquarium.THEMES && Aquarium.THEMES[themeId];
+      const msg = this._appendChatLocal((buyerName || this._localPlayerName) + ' đã mở khóa chủ đề ' + (themeDef ? themeDef.name : themeId) + '!', true);
+
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        const updates = {};
+        updates[`rooms/${this._roomId}/pool`] = stripUndefined(this._state.pool);
+        updates[`rooms/${this._roomId}/environment`] = stripUndefined(this._state.environment);
+        updates[`rooms/${this._roomId}/chat`] = stripUndefined(this._state.chat);
+        dbMod.update(dbMod.ref(db), updates).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({ type: 'SYNC_STATE_PATCH', pool: this._state.pool, environment: this._state.environment, chatMsg: msg });
+      }
+      this._emitStateChange();
+      return true;
+    }
+
+    setWorldEvent(ev) {
+      if (!this._state) return;
+      this._state.worldEvent = ev ? safeClone(ev) : null;
+      this._syncPath('worldEvent', this._state.worldEvent, 'SYNC_WORLD_EVENT');
+      this._emitStateChange();
+    }
+
+    hitWorldEntity(entityId) {
+      if (!this._state || !this._state.worldEvent || !Array.isArray(this._state.worldEvent.entities)) {
+        return { hit: false, defeated: false, eventCompleted: false };
+      }
+      const ev = this._state.worldEvent;
+      const ent = ev.entities.find((e) => e && e.id === entityId && e.hp > 0);
+      if (!ent) return { hit: false, defeated: false, eventCompleted: false };
+
+      ent.hp = Math.max(0, ent.hp - 1);
+      const defeated = ent.hp === 0;
+      if (defeated) {
+        ev.progress = (ev.progress || 0) + 1;
+      }
+      const aliveCount = ev.entities.filter((e) => e && e.hp > 0).length;
+      const eventCompleted = aliveCount === 0 && !ev.resolved;
+      if (eventCompleted) {
+        ev.resolved = true;
+      }
+
+      this._syncPath('worldEvent', ev, 'SYNC_WORLD_EVENT');
+      this._emitStateChange();
+      return { hit: true, defeated, eventCompleted };
+    }
+
+    addEgg(egg) {
+      if (!this._state || !egg || !egg.id) return;
+      this._state.eggs = this._state.eggs || {};
+      this._state.eggs[egg.id] = safeClone(egg);
+      this._syncPath('eggs', this._state.eggs, 'SYNC_EGGS');
+      this._emitStateChange();
+    }
+
+    boostEgg(eggId, ms) {
+      if (!this._state || !this._state.eggs || !this._state.eggs[eggId]) return false;
+      const egg = this._state.eggs[eggId];
+      egg.hatchAt = Math.max(Date.now(), (egg.hatchAt || Date.now()) - (ms || 3000));
+      this._syncPath('eggs', this._state.eggs, 'SYNC_EGGS');
+      this._emitStateChange();
+      return true;
+    }
+
+    hatchEgg(eggId, newFish) {
+      if (!this._state) return;
+      if (this._state.eggs) {
+        delete this._state.eggs[eggId];
+      }
+      if (newFish && newFish.id) {
+        this._state.fishes = this._state.fishes || {};
+        this._state.fishes[newFish.id] = safeClone(newFish);
+        this._fishTargets[newFish.id] = {
+          nx: newFish.nx,
+          ny: newFish.ny,
+          vx: newFish.vx || 0,
+          vy: newFish.vy || 0,
+          receivedAt: performance.now()
+        };
+      }
+      const msg = newFish ? this._appendChatLocal('🥚 Trứng cá lai đã nở ra bé ' + newFish.name + '!', true) : null;
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        const updates = {};
+        updates[`rooms/${this._roomId}/eggs/${eggId}`] = null;
+        if (newFish && newFish.id) updates[`rooms/${this._roomId}/fishes/${newFish.id}`] = stripUndefined(newFish);
+        if (msg) updates[`rooms/${this._roomId}/chat`] = stripUndefined(this._state.chat);
+        dbMod.update(dbMod.ref(db), updates).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({
+          type: 'SYNC_STATE_PATCH',
+          eggs: this._state.eggs,
+          newFish: newFish ? safeClone(newFish) : null,
+          chatMsg: msg
+        });
+      }
+      this._emitStateChange();
+    }
+
+    updateFishMeta(fishId, patch) {
+      if (!this._state || !this._state.fishes || !this._state.fishes[fishId] || !patch) return;
+      const fish = this._state.fishes[fishId];
+      if (patch.name != null) fish.name = String(patch.name).trim().slice(0, 28) || fish.name;
+      if (patch.accessory != null) fish.accessory = patch.accessory;
+      if (patch.backstory != null) fish.backstory = patch.backstory;
+
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        dbMod.update(dbMod.ref(db, `rooms/${this._roomId}/fishes/${fishId}`), stripUndefined(patch)).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({ type: 'FISH_META', fishId, patch });
+      }
+      this._emitStateChange();
+    }
+
+    recordQuestMetric(metric, delta) {
+      if (!this._state || !metric) return;
+      this._state.quests = this._normalizeQuests(this._state.quests);
+      this._state.quests.progress[metric] = (Number(this._state.quests.progress[metric]) || 0) + (Number(delta) || 1);
+      this._syncPath('quests', this._state.quests, 'SYNC_QUESTS');
+      this._emitStateChange();
+    }
+
+    claimQuestReward(questId, rewardCoins, rewardPearls, unlockMythic, claimerName) {
+      if (!this._state || !questId) return false;
+      this._state.quests = this._normalizeQuests(this._state.quests);
+      if (this._state.quests.claimed[questId]) return false;
+
+      this._state.quests.claimed[questId] = true;
+      this._state.pool = this._state.pool || { coins: 0, pearls: 0 };
+      this._state.pool.coins += Math.max(0, Number(rewardCoins) || 0);
+      this._state.pool.pearls += Math.max(0, Number(rewardPearls) || 0);
+
+      this._state.unlockedMythics = Array.isArray(this._state.unlockedMythics) ? this._state.unlockedMythics : [];
+      if (unlockMythic && !this._state.unlockedMythics.includes(unlockMythic)) {
+        this._state.unlockedMythics.push(unlockMythic);
+      }
+
+      const qDef = (Aquarium.QUESTS || []).find((q) => q.id === questId);
+      const msg = this._appendChatLocal(
+        '🎯 ' + (claimerName || this._localPlayerName) + ' đã nhận thưởng nhiệm vụ "' + (qDef ? qDef.title : questId) + '" (+' + rewardCoins + ' Xu, +' + rewardPearls + ' Ngọc)!',
+        true
+      );
+
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        const updates = {};
+        updates[`rooms/${this._roomId}/quests`] = stripUndefined(this._state.quests);
+        updates[`rooms/${this._roomId}/pool`] = stripUndefined(this._state.pool);
+        updates[`rooms/${this._roomId}/unlockedMythics`] = this._state.unlockedMythics.slice();
+        updates[`rooms/${this._roomId}/chat`] = stripUndefined(this._state.chat);
+        dbMod.update(dbMod.ref(db), updates).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({
+          type: 'SYNC_STATE_PATCH',
+          quests: this._state.quests,
+          pool: this._state.pool,
+          unlockedMythics: this._state.unlockedMythics,
+          chatMsg: msg
+        });
+      }
+      this._emitStateChange();
+      return true;
+    }
+
+    createCustomFish({ fish, costCoins, costPearls, useFreeCredit, buyerName }) {
+      if (!this._state || !fish || !fish.id) return false;
+      this._state.pool = this._state.pool || { coins: 0, pearls: 0 };
+      const credits = Number(this._state.aiFreeCredits) || 0;
+
+      if (useFreeCredit && credits > 0) {
+        this._state.aiFreeCredits = credits - 1;
+      } else {
+        const cCost = Math.max(0, Number(costCoins) || 0);
+        const pCost = Math.max(0, Number(costPearls) || 0);
+        if ((this._state.pool.coins || 0) < cCost || (this._state.pool.pearls || 0) < pCost) return false;
+        this._state.pool.coins -= cCost;
+        this._state.pool.pearls -= pCost;
+      }
+
+      this._state.fishes = this._state.fishes || {};
+      this._state.fishes[fish.id] = safeClone(fish);
+      this._fishTargets[fish.id] = {
+        nx: fish.nx,
+        ny: fish.ny,
+        vx: fish.vx || 0,
+        vy: fish.vy || 0,
+        receivedAt: performance.now()
+      };
+
+      const msg = this._appendChatLocal('✨ ' + (buyerName || this._localPlayerName) + ' vừa tạo loài cá độc bản "' + fish.name + '" vào thủy cung!', true);
+
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        const updates = {};
+        updates[`rooms/${this._roomId}/pool`] = stripUndefined(this._state.pool);
+        updates[`rooms/${this._roomId}/aiFreeCredits`] = this._state.aiFreeCredits;
+        updates[`rooms/${this._roomId}/fishes/${fish.id}`] = stripUndefined(this._state.fishes[fish.id]);
+        updates[`rooms/${this._roomId}/chat`] = stripUndefined(this._state.chat);
+        dbMod.update(dbMod.ref(db), updates).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({
+          type: 'SYNC_STATE_PATCH',
+          pool: this._state.pool,
+          aiFreeCredits: this._state.aiFreeCredits,
+          newFish: safeClone(this._state.fishes[fish.id]),
+          chatMsg: msg
+        });
+      }
+      this._emitStateChange();
+      return true;
+    }
+
+    sendAIMessage(text, speakerName) {
+      if (!this._state) return;
+      const trimmed = String(text || '').trim().slice(0, 320);
+      if (!trimmed) return;
+      const msg = this._appendChatLocal(trimmed, false, {
+        id: 'gemini_ai',
+        name: speakerName || 'Gemini Thủy Cung',
+        color: '#a78bfa',
+        isBot: true,
+        isAI: true
+      });
+      if (!msg) return;
+
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        dbMod.set(dbMod.ref(db, `rooms/${this._roomId}/chat`), stripUndefined(this._state.chat)).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({ type: 'CHAT', message: msg });
+      }
+      this._emitStateChange();
+    }
+
+    _syncPath(key, val, demoType) {
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        dbMod.set(dbMod.ref(db, `rooms/${this._roomId}/${key}`), stripUndefined(val)).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({ type: demoType, data: safeClone(val) });
+      }
+    }
+
+    addPoolBonus(coins, pearls) {
+      if (!this._state) return;
+      this._state.pool = this._state.pool || { coins: 0, pearls: 0 };
+      this._state.pool.coins += Math.max(0, Number(coins) || 0);
+      this._state.pool.pearls += Math.max(0, Number(pearls) || 0);
+      if (this._mode === 'firebase' && this._fb) {
+        const { dbMod, db } = this._fb;
+        dbMod.set(dbMod.ref(db, `rooms/${this._roomId}/pool`), stripUndefined(this._state.pool)).catch(() => {});
+      } else {
+        this._saveToLocalStorage();
+        this._broadcastDemo({ type: 'SYNC_STATE_PATCH', pool: safeClone(this._state.pool) });
+      }
+      this._emitStateChange();
+    }
+
     // ==================== INTERNAL HELPERS ====================
 
     _applyStatIncrementLocal(playerId, field, amount, bonusScore) {
@@ -862,6 +1171,7 @@
         text,
         isSystem: Boolean(isSystem),
         isBot: Boolean(sender.isBot),
+        isAI: Boolean(sender.isAI),
         createdAt: Date.now()
       };
 
@@ -989,7 +1299,39 @@
         foods: src.foods && typeof src.foods === 'object' ? src.foods : {},
         drops,
         players,
-        chat: chatArr
+        chat: chatArr,
+        environment: this._normalizeEnvironment(src.environment),
+        worldEvent: src.worldEvent || null,
+        eggs: src.eggs && typeof src.eggs === 'object' ? src.eggs : {},
+        quests: this._normalizeQuests(src.quests),
+        unlockedMythics: toArray(src.unlockedMythics),
+        aiFreeCredits: src.aiFreeCredits != null ? Math.max(0, Number(src.aiFreeCredits) || 0) : 1
+      };
+    }
+
+    _normalizeEnvironment(rawEnv) {
+      const e = rawEnv && typeof rawEnv === 'object' ? rawEnv : {};
+      const unlocked = toArray(e.unlockedThemes);
+      if (unlocked.indexOf('deep_ocean') === -1) unlocked.unshift('deep_ocean');
+      return {
+        timeMode: e.timeMode || 'auto',
+        theme: e.theme || 'deep_ocean',
+        unlockedThemes: unlocked,
+        coralPositions: e.coralPositions && typeof e.coralPositions === 'object' ? e.coralPositions : {}
+      };
+    }
+
+    _normalizeQuests(rawQuests) {
+      const q = rawQuests && typeof rawQuests === 'object' ? rawQuests : {};
+      const p = q.progress && typeof q.progress === 'object' ? q.progress : {};
+      return {
+        progress: {
+          feeds: Number(p.feeds) || 0,
+          collects: Number(p.collects) || 0,
+          hearts: Number(p.hearts) || 0,
+          eventsOrBreeds: Number(p.eventsOrBreeds) || 0
+        },
+        claimed: q.claimed && typeof q.claimed === 'object' ? q.claimed : {}
       };
     }
 
@@ -1458,6 +1800,63 @@
           this._emitStateChange();
           break;
         }
+
+        case 'SYNC_ENV': {
+          this._state.environment = this._normalizeEnvironment(msg.data);
+          this._emitStateChange();
+          break;
+        }
+
+        case 'SYNC_WORLD_EVENT': {
+          this._state.worldEvent = msg.data || null;
+          this._emitStateChange();
+          break;
+        }
+
+        case 'SYNC_EGGS': {
+          this._state.eggs = msg.data && typeof msg.data === 'object' ? msg.data : {};
+          this._emitStateChange();
+          break;
+        }
+
+        case 'SYNC_QUESTS': {
+          this._state.quests = this._normalizeQuests(msg.data);
+          this._emitStateChange();
+          break;
+        }
+
+        case 'FISH_META': {
+          if (msg.fishId && this._state.fishes && this._state.fishes[msg.fishId] && msg.patch) {
+            Object.assign(this._state.fishes[msg.fishId], msg.patch);
+            this._emitStateChange();
+          }
+          break;
+        }
+
+        case 'SYNC_STATE_PATCH': {
+          if (msg.pool) this._state.pool = msg.pool;
+          if (msg.environment) this._state.environment = this._normalizeEnvironment(msg.environment);
+          if (msg.eggs) this._state.eggs = msg.eggs;
+          if (msg.quests) this._state.quests = this._normalizeQuests(msg.quests);
+          if (msg.unlockedMythics) this._state.unlockedMythics = toArray(msg.unlockedMythics);
+          if (msg.aiFreeCredits != null) this._state.aiFreeCredits = Number(msg.aiFreeCredits) || 0;
+          if (msg.newFish && msg.newFish.id) {
+            this._state.fishes[msg.newFish.id] = msg.newFish;
+            this._fishTargets[msg.newFish.id] = {
+              nx: msg.newFish.nx,
+              ny: msg.newFish.ny,
+              vx: msg.newFish.vx || 0,
+              vy: msg.newFish.vy || 0,
+              receivedAt: performance.now()
+            };
+          }
+          if (msg.chatMsg && msg.chatMsg.id && !this._seenChatIds.has(msg.chatMsg.id)) {
+            this._seenChatIds.add(msg.chatMsg.id);
+            this._state.chat.push(msg.chatMsg);
+          }
+          this._emitStateChange();
+          break;
+        }
       }
     }
 
@@ -1478,6 +1877,12 @@
       this._state.foods = incoming.foods;
       this._state.drops = incoming.drops;
       this._state.players = mergedPlayers;
+      this._state.environment = incoming.environment;
+      this._state.worldEvent = incoming.worldEvent;
+      this._state.eggs = incoming.eggs;
+      this._state.quests = incoming.quests;
+      this._state.unlockedMythics = incoming.unlockedMythics;
+      this._state.aiFreeCredits = incoming.aiFreeCredits;
 
       // Merge chat without duplicates
       const chatMap = new Map();
@@ -1511,7 +1916,13 @@
         foods: safeClone(this._state.foods || {}),
         drops: safeClone(this._state.drops || {}),
         players: safeClone(this._state.players || {}),
-        chat: safeClone((this._state.chat || []).slice(-CHAT_LIMIT))
+        chat: safeClone((this._state.chat || []).slice(-CHAT_LIMIT)),
+        environment: safeClone(this._state.environment || {}),
+        worldEvent: safeClone(this._state.worldEvent || null),
+        eggs: safeClone(this._state.eggs || {}),
+        quests: safeClone(this._state.quests || {}),
+        unlockedMythics: (this._state.unlockedMythics || []).slice(),
+        aiFreeCredits: this._state.aiFreeCredits != null ? this._state.aiFreeCredits : 1
       };
     }
 
@@ -2029,6 +2440,42 @@
         this._state.chat = toArray(snap.val())
           .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
           .slice(-CHAT_LIMIT);
+        this._emitStateChange();
+      }));
+
+      unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/environment`), (snap) => {
+        if (!this._state || !snap.exists()) return;
+        this._state.environment = this._normalizeEnvironment(snap.val());
+        this._emitStateChange();
+      }));
+
+      unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/worldEvent`), (snap) => {
+        if (!this._state) return;
+        this._state.worldEvent = snap.exists() ? snap.val() : null;
+        this._emitStateChange();
+      }));
+
+      unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/eggs`), (snap) => {
+        if (!this._state) return;
+        this._state.eggs = snap.exists() ? (snap.val() || {}) : {};
+        this._emitStateChange();
+      }));
+
+      unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/quests`), (snap) => {
+        if (!this._state || !snap.exists()) return;
+        this._state.quests = this._normalizeQuests(snap.val());
+        this._emitStateChange();
+      }));
+
+      unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/unlockedMythics`), (snap) => {
+        if (!this._state) return;
+        this._state.unlockedMythics = toArray(snap.val());
+        this._emitStateChange();
+      }));
+
+      unsubs.push(dbMod.onValue(dbMod.ref(db, `rooms/${roomId}/aiFreeCredits`), (snap) => {
+        if (!this._state || !snap.exists()) return;
+        this._state.aiFreeCredits = Math.max(0, Number(snap.val()) || 0);
         this._emitStateChange();
       }));
 

@@ -5,6 +5,7 @@
 
 import { useEffect } from 'react';
 import './aquarium/config.js';
+import './aquarium/ai_service.js';
 import './aquarium/ui_audio.js';
 import './aquarium/art_engine.js';
 import './aquarium/multiplayer.js';

@@ -1242,3 +1242,142 @@ body.mode-heart #aquarium-canvas {
     width: min(360px, calc(100vw - 20px));
   }
 }
+
+/* ==========================================================================
+   Extended Features: World Event Banner, Lab, AI Designer, Fish Profile
+   ========================================================================== */
+.event-banner {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border-color: rgba(244, 114, 182, 0.45);
+  background: rgba(15, 23, 56, 0.72);
+  pointer-events: auto;
+  z-index: 25;
+  animation: toastIn 220ms ease;
+}
+
+.event-pill-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f9a8d4;
+}
+
+.event-pill-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.shop-tabs {
+  flex-wrap: wrap;
+}
+
+.shop-tab-btn {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+
+.shop-section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent-cyan-soft);
+  margin: 4px 2px 6px;
+  letter-spacing: 0.02em;
+}
+
+.shop-note-banner {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-md);
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.breed-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.breed-select-row select.glass-input {
+  flex: 1 1 110px;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: rgba(6, 20, 38, 0.85);
+}
+
+.ai-prompt-box {
+  width: 100%;
+  resize: vertical;
+  min-height: 58px;
+  font-family: inherit;
+  font-size: 12.5px;
+}
+
+.ai-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.ai-chip-btn {
+  cursor: pointer;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  background: rgba(139, 92, 246, 0.15);
+  color: #e9d5ff;
+  transition: background var(--transition-fast);
+}
+
+.ai-chip-btn:hover {
+  background: rgba(139, 92, 246, 0.32);
+}
+
+.ai-preview-card {
+  border-color: rgba(167, 139, 250, 0.48);
+  background: rgba(18, 24, 58, 0.72);
+}
+
+.fish-profile-card {
+  width: min(420px, 92vw);
+  pointer-events: auto;
+}
+
+.chat-msg.is-ai {
+  background: rgba(139, 92, 246, 0.14);
+  border-left: 2px solid #a78bfa;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.tooltip-hint {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(125, 211, 252, 0.16);
+  font-size: 11px;
+  color: rgba(186, 230, 253, 0.75);
+}
+
+.photo-flash {
+  position: fixed;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.75);
+  z-index: 90;
+  pointer-events: none;
+  animation: fadeOutFlash 220ms ease-out forwards;
+}
+
+@keyframes fadeOutFlash {
+  from { opacity: 0.85; }
+  to { opacity: 0; }
+}

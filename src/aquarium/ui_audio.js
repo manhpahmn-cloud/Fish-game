@@ -433,6 +433,125 @@
             osc.stop(t + 0.34);
           });
         } catch (_) {}
+      },
+
+      playShutter: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(1400, now);
+          osc.frequency.exponentialRampToValueAtTime(320, now + 0.06);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+          osc.connect(gain);
+          gain.connect(masterGain);
+          osc.start(now);
+          osc.stop(now + 0.09);
+        } catch (_) {}
+      },
+
+      playEventStart: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          [440, 554.37, 659.25, 880].forEach(function (freq, idx) {
+            const t = now + idx * 0.08;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.001, t);
+            gain.gain.linearRampToValueAtTime(0.11, t + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(t);
+            osc.stop(t + 0.5);
+          });
+        } catch (_) {}
+      },
+
+      playJellyHit: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.16);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+          osc.connect(gain);
+          gain.connect(masterGain);
+          osc.start(now);
+          osc.stop(now + 0.19);
+        } catch (_) {}
+      },
+
+      playHatch: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(function (freq, idx) {
+            const t = now + idx * 0.065;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.001, t);
+            gain.gain.linearRampToValueAtTime(0.11, t + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(t);
+            osc.stop(t + 0.44);
+          });
+        } catch (_) {}
+      },
+
+      playResonance: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          [587.33, 880].forEach(function (freq) {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.065, now + 0.08);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(now);
+            osc.stop(now + 0.68);
+          });
+        } catch (_) {}
+      },
+
+      playAISparkle: function () {
+        if (!canPlay()) return;
+        try {
+          const now = ctx.currentTime;
+          [698.46, 880, 1174.66, 1567.98].forEach(function (freq, idx) {
+            const t = now + idx * 0.05;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.001, t);
+            gain.gain.linearRampToValueAtTime(0.08, t + 0.012);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(t);
+            osc.stop(t + 0.38);
+          });
+        } catch (_) {}
       }
     };
   })();
@@ -446,7 +565,8 @@
     let refs = {};
 
     let activeDrawer = null; // null | 'shop' | 'leaderboard'
-    let activeShopTab = 'fish'; // 'fish' | 'coral' | 'food'
+    let activeShopTab = 'fish'; // 'fish' | 'coral' | 'food' | 'lab' | 'ai'
+    let activeLbTab = 'rank'; // 'rank' | 'quests'
     let chatCollapsed = false;
     let zenMode = false;
     let unreadChatCount = 0;
@@ -459,6 +579,13 @@
     let lastRoomId = '';
     let botsUiState = true;
     let onDocKeydown = null;
+
+    let aiPromptDraft = '';
+    let aiDesignResult = null;
+    let aiDesigning = false;
+    let breedSelA = '';
+    let breedSelB = '';
+    let activeModalFishId = null;
 
     const NAME_STORAGE_KEY = 'aquarium_player_name';
     const DEFAULT_NAMES = [
@@ -566,7 +693,8 @@
       if (activeDrawer === 'shop' && cachedState) {
         UIController.renderShop(cachedState);
       } else if (activeDrawer === 'leaderboard' && cachedState) {
-        UIController.renderLeaderboard(cachedState.players, cachedLocalPlayerId);
+        if (activeLbTab === 'quests') UIController.renderQuests(cachedState);
+        else UIController.renderLeaderboard(cachedState.players, cachedLocalPlayerId);
       }
     }
 
@@ -654,13 +782,16 @@
         '        <span class="pool-item pool-pearls"><span class="icon-pearl"></span> <span id="aq-pool-pearls">0</span> <span class="btn-label-hide-sm">Ngọc</span></span>',
         '      </div>',
         '      <button id="aq-btn-mute" type="button" class="glass-btn btn-icon active" title="Tắt âm thanh">🔊</button>',
+        '      <button id="aq-btn-time" type="button" class="glass-btn btn-icon" title="Đổi ánh sáng Ngày/Đêm">🌓</button>',
+        '      <button id="aq-btn-photo" type="button" class="glass-btn btn-icon" title="Chụp ảnh kỷ niệm thủy cung">📸</button>',
         '      <button id="aq-btn-bots" type="button" class="glass-btn active" title="Bật/Tắt bạn AI đồng hành">🤖 <span class="btn-label-hide-sm">Bạn AI</span></button>',
         '      <button id="aq-btn-shop" type="button" class="glass-btn">🛒 <span class="btn-label-hide-sm">Cửa Hàng</span></button>',
-        '      <button id="aq-btn-lb" type="button" class="glass-btn">🏆 <span class="btn-label-hide-sm">Xếp Hạng</span></button>',
+        '      <button id="aq-btn-lb" type="button" class="glass-btn">🏆 <span class="btn-label-hide-sm">Bảng & NV</span></button>',
         '      <button id="aq-btn-zen" type="button" class="glass-btn btn-icon" title="Chế độ Zen (ẩn HUD)">🧘</button>',
         '      <button id="aq-btn-leave" type="button" class="glass-btn btn-danger" title="Rời phòng">🚪 <span class="btn-label-hide-sm">Rời</span></button>',
         '    </div>',
         '  </header>',
+        '  <div id="aq-event-banner" class="event-banner glass-panel hidden"></div>',
 
         '  <footer class="bottom-hud">',
         '    <section id="aq-chat-panel" class="chat-panel glass-panel' + (chatCollapsed ? ' collapsed' : '') + '">',
@@ -671,7 +802,8 @@
         '      <div class="chat-body">',
         '        <div id="aq-chat-messages" class="chat-messages"></div>',
         '        <form id="aq-chat-form" class="chat-form">',
-        '          <input id="aq-chat-input" class="glass-input chat-input" type="text" maxlength="140" placeholder="Nhắn gì đó...">',
+        '          <input id="aq-chat-input" class="glass-input chat-input" type="text" maxlength="140" placeholder="Nhắn hoặc /ai hỏi Gemini...">',
+        '          <button id="aq-chat-ai-btn" type="button" class="glass-btn btn-icon" title="Hỏi trợ lý Gemini về bể cá">✨</button>',
         '          <button type="submit" class="glass-btn btn-primary chat-send-btn">Gửi</button>',
         '        </form>',
         '      </div>',
@@ -708,23 +840,35 @@
         '    </div>',
         '  </div>',
         '  <div class="shop-tabs">',
-        '    <button type="button" class="shop-tab-btn active" data-shop-tab="fish">🐠 Cá Cảnh</button>',
+        '    <button type="button" class="shop-tab-btn active" data-shop-tab="fish">🐠 Cá</button>',
         '    <button type="button" class="shop-tab-btn" data-shop-tab="coral">🪸 San Hô</button>',
         '    <button type="button" class="shop-tab-btn" data-shop-tab="food">🍤 Thức Ăn</button>',
+        '    <button type="button" class="shop-tab-btn" data-shop-tab="lab">🧬 Bể & Lai</button>',
+        '    <button type="button" class="shop-tab-btn" data-shop-tab="ai">✨ AI Cá</button>',
         '  </div>',
         '  <div id="aq-shop-content" class="drawer-content"></div>',
         '</aside>',
 
-        /* ---------------- Leaderboard Drawer ---------------- */
+        /* ---------------- Leaderboard & Quests Drawer ---------------- */
         '<aside id="aq-lb-drawer" class="drawer hidden">',
         '  <div class="drawer-header">',
-        '    <h2 class="drawer-title">🏆 Bảng Xếp Hạng Phòng</h2>',
+        '    <h2 class="drawer-title">🏆 Bảng Vinh Danh & Nhiệm Vụ</h2>',
         '    <button id="aq-close-lb" type="button" class="glass-btn btn-icon" title="Đóng">✕</button>',
+        '  </div>',
+        '  <div class="shop-tabs" id="aq-lb-tabs">',
+        '    <button type="button" class="shop-tab-btn active" data-lb-tab="rank">🏆 Xếp Hạng</button>',
+        '    <button type="button" class="shop-tab-btn" data-lb-tab="quests">🎯 Nhiệm Vụ</button>',
         '  </div>',
         '  <div id="aq-lb-content" class="drawer-content"></div>',
         '</aside>',
 
-        /* ---------------- Fish Tooltip & Toasts ---------------- */
+        /* ---------------- Fish Profile Modal ---------------- */
+        '<div id="aq-fish-modal" class="lobby-overlay hidden">',
+        '  <div class="lobby-card fish-profile-card" id="aq-fish-modal-body"></div>',
+        '</div>',
+
+        /* ---------------- Photo Flash, Fish Tooltip & Toasts ---------------- */
+        '<div id="aq-photo-flash" class="photo-flash hidden"></div>',
         '<div id="aq-fish-tooltip" class="fish-tooltip hidden"></div>',
         '<div id="aq-toast-stack" class="toast-stack"></div>'
       ].join('\n');
@@ -752,11 +896,14 @@
         poolPearls: document.getElementById('aq-pool-pearls'),
 
         btnMute: document.getElementById('aq-btn-mute'),
+        btnTime: document.getElementById('aq-btn-time'),
+        btnPhoto: document.getElementById('aq-btn-photo'),
         btnBots: document.getElementById('aq-btn-bots'),
         btnShop: document.getElementById('aq-btn-shop'),
         btnLb: document.getElementById('aq-btn-lb'),
         btnZen: document.getElementById('aq-btn-zen'),
         btnLeave: document.getElementById('aq-btn-leave'),
+        eventBanner: document.getElementById('aq-event-banner'),
 
         chatPanel: document.getElementById('aq-chat-panel'),
         chatHeader: document.getElementById('aq-chat-header'),
@@ -765,6 +912,7 @@
         chatMessages: document.getElementById('aq-chat-messages'),
         chatForm: document.getElementById('aq-chat-form'),
         chatInput: document.getElementById('aq-chat-input'),
+        chatAiBtn: document.getElementById('aq-chat-ai-btn'),
 
         modeGroup: document.getElementById('aq-mode-group'),
         foodGroup: document.getElementById('aq-food-group'),
@@ -777,9 +925,13 @@
         closeShopBtn: document.getElementById('aq-close-shop'),
 
         lbDrawer: document.getElementById('aq-lb-drawer'),
+        lbTabs: document.getElementById('aq-lb-tabs'),
         lbContent: document.getElementById('aq-lb-content'),
         closeLbBtn: document.getElementById('aq-close-lb'),
 
+        fishModal: document.getElementById('aq-fish-modal'),
+        fishModalBody: document.getElementById('aq-fish-modal-body'),
+        photoFlash: document.getElementById('aq-photo-flash'),
         fishTooltip: document.getElementById('aq-fish-tooltip'),
         toastStack: document.getElementById('aq-toast-stack')
       };
@@ -944,26 +1096,163 @@
         if (cachedState) UIController.renderShop(cachedState);
       });
 
-      // Shop buy actions (delegated)
-      refs.shopContent.addEventListener('click', function (e) {
-        const btn = e.target.closest('[data-buy-kind]');
-        if (!btn || btn.disabled) return;
+      refs.btnTime.addEventListener('click', function () {
         AudioEngine.unlock();
-        const kind = btn.getAttribute('data-buy-kind');
-        const id = btn.getAttribute('data-buy-id');
-        if (kind === 'fish' && handlers.onBuyFish) handlers.onBuyFish(id);
-        else if (kind === 'coral' && handlers.onBuyCoral) handlers.onBuyCoral(id);
-        else if (kind === 'food' && handlers.onBuyFood) handlers.onBuyFood(id);
+        if (handlers.onCycleTimeMode) handlers.onCycleTimeMode();
       });
 
-      // Escape closes active drawer
+      refs.btnPhoto.addEventListener('click', function () {
+        AudioEngine.unlock();
+        if (handlers.onCapturePhoto) handlers.onCapturePhoto();
+      });
+
+      refs.chatAiBtn.addEventListener('click', function () {
+        AudioEngine.unlock();
+        const q = (refs.chatInput.value || '').trim() || 'Tình hình thủy cung hôm nay thế nào?';
+        refs.chatInput.value = '';
+        if (handlers.onSendChat) handlers.onSendChat('/ai ' + q);
+      });
+
+      refs.lbTabs.addEventListener('click', function (e) {
+        const tabBtn = e.target.closest('[data-lb-tab]');
+        if (!tabBtn) return;
+        activeLbTab = tabBtn.getAttribute('data-lb-tab');
+        refs.lbTabs.querySelectorAll('.shop-tab-btn').forEach(function (b) {
+          b.classList.toggle('active', b === tabBtn);
+        });
+        if (cachedState) {
+          if (activeLbTab === 'quests') UIController.renderQuests(cachedState);
+          else UIController.renderLeaderboard(cachedState.players, cachedLocalPlayerId);
+        }
+      });
+
+      refs.lbContent.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-claim-quest]');
+        if (!btn || btn.disabled) return;
+        AudioEngine.unlock();
+        if (handlers.onClaimQuest) handlers.onClaimQuest(btn.getAttribute('data-claim-quest'));
+      });
+
+      refs.fishModal.addEventListener('click', function (e) {
+        if (e.target === refs.fishModal || e.target.closest('[data-close-fish-modal]')) {
+          refs.fishModal.classList.add('hidden');
+          activeModalFishId = null;
+          return;
+        }
+        const accBtn = e.target.closest('[data-fish-acc]');
+        if (accBtn && activeModalFishId && handlers.onUpdateFishMeta) {
+          const acc = accBtn.getAttribute('data-fish-acc');
+          handlers.onUpdateFishMeta(activeModalFishId, { accessory: acc });
+          const st = cachedState;
+          if (st && st.fishes && st.fishes[activeModalFishId]) {
+            UIController.showFishModal(st.fishes[activeModalFishId]);
+          }
+          return;
+        }
+        const askBtn = e.target.closest('[data-fish-ai-talk]');
+        if (askBtn && activeModalFishId && handlers.onAskAI) {
+          refs.fishModal.classList.add('hidden');
+          handlers.onAskAI('Bạn đang nghĩ gì thế?', activeModalFishId);
+          UIController.showToast('✨ Lắng nghe tiếng lòng trong khung chat!', 'info');
+          return;
+        }
+        const saveBtn = e.target.closest('[data-save-fish-name]');
+        if (saveBtn && activeModalFishId && handlers.onUpdateFishMeta) {
+          const input = document.getElementById('aq-fish-rename-input');
+          if (input && input.value.trim()) {
+            handlers.onUpdateFishMeta(activeModalFishId, { name: input.value.trim() });
+            refs.fishModal.classList.add('hidden');
+          }
+        }
+      });
+
+      // Shop buy & lab & AI actions (delegated)
+      refs.shopContent.addEventListener('click', function (e) {
+        const buyBtn = e.target.closest('[data-buy-kind]');
+        if (buyBtn && !buyBtn.disabled) {
+          AudioEngine.unlock();
+          const kind = buyBtn.getAttribute('data-buy-kind');
+          const id = buyBtn.getAttribute('data-buy-id');
+          if (kind === 'fish' && handlers.onBuyFish) handlers.onBuyFish(id);
+          else if (kind === 'coral' && handlers.onBuyCoral) handlers.onBuyCoral(id);
+          else if (kind === 'food' && handlers.onBuyFood) handlers.onBuyFood(id);
+          else if (kind === 'theme' && handlers.onSelectTheme) handlers.onSelectTheme(id);
+          return;
+        }
+        const breedBtn = e.target.closest('[data-breed-submit]');
+        if (breedBtn && handlers.onBreedFishes) {
+          AudioEngine.unlock();
+          const selA = document.getElementById('aq-breed-a');
+          const selB = document.getElementById('aq-breed-b');
+          handlers.onBreedFishes(selA ? selA.value : breedSelA, selB ? selB.value : breedSelB);
+          return;
+        }
+        const evBtn = e.target.closest('[data-trigger-event]');
+        if (evBtn && handlers.onTriggerEvent) {
+          AudioEngine.unlock();
+          handlers.onTriggerEvent(evBtn.getAttribute('data-trigger-event'));
+          return;
+        }
+        const chipBtn = e.target.closest('[data-ai-preset]');
+        if (chipBtn) {
+          aiPromptDraft = chipBtn.getAttribute('data-ai-preset') || '';
+          const ta = document.getElementById('aq-ai-prompt');
+          if (ta) ta.value = aiPromptDraft;
+          return;
+        }
+        const genBtn = e.target.closest('[data-ai-generate]');
+        if (genBtn && handlers.onDesignAIFish && !aiDesigning) {
+          AudioEngine.unlock();
+          const ta = document.getElementById('aq-ai-prompt');
+          aiPromptDraft = ta ? ta.value.trim() : aiPromptDraft;
+          aiDesigning = true;
+          refs.shopContent.dataset.lastHtml = '';
+          if (cachedState) UIController.renderShop(cachedState);
+          Promise.resolve(handlers.onDesignAIFish(aiPromptDraft)).then(function (res) {
+            aiDesigning = false;
+            if (res && res.spec) aiDesignResult = res;
+            refs.shopContent.dataset.lastHtml = '';
+            if (cachedState) UIController.renderShop(cachedState);
+          }).catch(function () {
+            aiDesigning = false;
+            refs.shopContent.dataset.lastHtml = '';
+            if (cachedState) UIController.renderShop(cachedState);
+          });
+          return;
+        }
+        const adoptBtn = e.target.closest('[data-ai-adopt]');
+        if (adoptBtn && aiDesignResult && aiDesignResult.spec && handlers.onAdoptAIFish) {
+          AudioEngine.unlock();
+          const ok = handlers.onAdoptAIFish(aiDesignResult.spec);
+          if (ok) {
+            aiDesignResult = null;
+            refs.shopContent.dataset.lastHtml = '';
+            if (cachedState) UIController.renderShop(cachedState);
+          }
+        }
+      });
+
+      refs.shopContent.addEventListener('input', function (e) {
+        if (e.target && e.target.id === 'aq-ai-prompt') aiPromptDraft = e.target.value;
+      });
+      refs.shopContent.addEventListener('change', function (e) {
+        if (e.target && e.target.id === 'aq-breed-a') breedSelA = e.target.value;
+        if (e.target && e.target.id === 'aq-breed-b') breedSelB = e.target.value;
+      });
+
+      // Escape closes active drawer or fish modal
       if (onDocKeydown) {
         document.removeEventListener('keydown', onDocKeydown);
       }
       onDocKeydown = function (e) {
-        if (e.key === 'Escape' && activeDrawer) {
-          activeDrawer = null;
-          syncDrawerVisibility();
+        if (e.key === 'Escape') {
+          if (refs.fishModal && !refs.fishModal.classList.contains('hidden')) {
+            refs.fishModal.classList.add('hidden');
+            activeModalFishId = null;
+          } else if (activeDrawer) {
+            activeDrawer = null;
+            syncDrawerVisibility();
+          }
         }
       };
       document.addEventListener('keydown', onDocKeydown);
@@ -1095,10 +1384,36 @@
         renderFoodPills(state.foodStock, cachedSelectedFoodId);
         updateMuteButtonVisual();
 
+        // Update Time-of-Day button icon
+        if (refs.btnTime) {
+          const modes = Aq.TIME_MODES || [];
+          const curTime = (state.environment && state.environment.timeMode) || 'auto';
+          const m = modes.find(function (x) { return x.id === curTime; }) || { icon: '🌓', label: 'Tự động' };
+          refs.btnTime.textContent = m.icon;
+          refs.btnTime.title = 'Ánh sáng: ' + m.label + ' (bấm để đổi)';
+        }
+
+        // Update World Event Banner
+        if (refs.eventBanner) {
+          const ev = state.worldEvent;
+          if (ev && !ev.resolved && ev.endsAt > Date.now()) {
+            const remSec = Math.max(0, Math.ceil((ev.endsAt - Date.now()) / 1000));
+            const title = ev.type === 'pearl_rain' ? '🌧️ Mưa Ngọc Trai Co-op' : '🪼 Sứa Bóng Đêm Ghé Thăm';
+            const sub = ev.type === 'pearl_rain'
+              ? ('Nhặt ngọc: ' + (ev.progress || 0) + '/' + (ev.target || 6) + ' • Còn ' + remSec + 's')
+              : ('Click vào sứa để đẩy lui: ' + (ev.progress || 0) + '/' + (ev.target || 3) + ' • Còn ' + remSec + 's');
+            refs.eventBanner.innerHTML = '<span class="event-pill-title">' + esc(title) + '</span><span class="event-pill-sub">' + esc(sub) + '</span>';
+            refs.eventBanner.classList.remove('hidden');
+          } else {
+            refs.eventBanner.classList.add('hidden');
+          }
+        }
+
         if (activeDrawer === 'shop') {
           UIController.renderShop(state);
         } else if (activeDrawer === 'leaderboard') {
-          UIController.renderLeaderboard(state.players, localPlayerId);
+          if (activeLbTab === 'quests') UIController.renderQuests(state);
+          else UIController.renderLeaderboard(state.players, localPlayerId);
         }
       },
 
@@ -1114,7 +1429,7 @@
           }
           const authorColor = m.color || '#7dd3fc';
           return (
-            '<div class="chat-msg">' +
+            '<div class="chat-msg' + (m.isAI ? ' is-ai' : '') + '">' +
               '<span class="chat-author" style="color:' + esc(authorColor) + '">' + esc(m.senderName || 'Ẩn danh') + ':</span>' +
               '<span class="chat-text">' + esc(m.text) + '</span>' +
             '</div>'
@@ -1139,6 +1454,10 @@
 
       renderShop: function (state) {
         if (!refs.shopContent || !state) return;
+        const activeEl = document.activeElement;
+        if (activeEl && refs.shopContent.contains(activeEl) && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) {
+          return;
+        }
         const pool = state.pool || { coins: 0, pearls: 0 };
         const coins = Math.floor(pool.coins || 0);
         const pearls = Math.floor(pool.pearls || 0);
@@ -1149,11 +1468,13 @@
 
         if (activeShopTab === 'fish') {
           const SPECIES = Aq.SPECIES || {};
+          const unlockedMythics = Array.isArray(state.unlockedMythics) ? state.unlockedMythics : [];
           html = Object.keys(SPECIES).map(function (id) {
             const sp = SPECIES[id];
             const pal = sp.palette || {};
             const rarity = formatRarity(sp.rarity);
-            const canBuy = coins >= (sp.priceCoins || 0) && pearls >= (sp.pricePearls || 0);
+            const lockedByQuest = Boolean(sp.questId && unlockedMythics.indexOf(id) === -1);
+            const canBuy = !lockedByQuest && coins >= (sp.priceCoins || 0) && pearls >= (sp.pricePearls || 0);
             const swatch = 'linear-gradient(135deg, ' + (pal.primary || '#38bdf8') + ' 0%, ' + (pal.secondary || '#0ea5e9') + ' 55%, ' + (pal.accent || '#fbbf24') + ' 100%)';
 
             return (
@@ -1175,7 +1496,9 @@
                 '</div>' +
                 '<div class="shop-card-bottom">' +
                   '<div class="price-tag">' + renderPriceHtml(sp.priceCoins, sp.pricePearls) + '</div>' +
-                  '<button type="button" class="glass-btn btn-primary" data-buy-kind="fish" data-buy-id="' + esc(id) + '"' + (canBuy ? '' : ' disabled') + '>Mua Cá</button>' +
+                  (lockedByQuest
+                    ? '<button type="button" class="glass-btn" disabled title="Hoàn thành Nhiệm Vụ Cộng Tác để mở khóa">🔒 Theo Nhiệm Vụ</button>'
+                    : '<button type="button" class="glass-btn btn-primary" data-buy-kind="fish" data-buy-id="' + esc(id) + '"' + (canBuy ? '' : ' disabled') + '>Mua Cá</button>') +
                 '</div>' +
               '</div>'
             );
@@ -1183,7 +1506,7 @@
         } else if (activeShopTab === 'coral') {
           const CORALS = Aq.CORALS || {};
           const owned = new Set(state.corals || []);
-          html = Object.keys(CORALS).map(function (id) {
+          html = '<div class="shop-note-banner">💡 Mẹo: Kéo thả trực tiếp các rạn san hô dưới đáy bể để sắp xếp theo ý thích!</div>' + Object.keys(CORALS).map(function (id) {
             const c = CORALS[id];
             const isOwned = owned.has(id);
             const canBuy = !isOwned && coins >= (c.priceCoins || 0) && pearls >= (c.pricePearls || 0);
@@ -1210,7 +1533,7 @@
               '</div>'
             );
           }).join('');
-        } else {
+        } else if (activeShopTab === 'food') {
           const FOODS = Aq.FOODS || {};
           const stock = state.foodStock || {};
           html = Object.keys(FOODS).map(function (id) {
@@ -1246,6 +1569,114 @@
               '</div>'
             );
           }).join('');
+        } else if (activeShopTab === 'lab') {
+          const THEMES = Aq.THEMES || {};
+          const env = state.environment || {};
+          const unlockedThemes = Array.isArray(env.unlockedThemes) ? env.unlockedThemes : ['deep_ocean'];
+          const activeTheme = env.theme || 'deep_ocean';
+          const fishesList = Object.values(state.fishes || {});
+          const eligible = fishesList.filter(function (f) { return (f.growth || 0) >= 0.95 && (f.vibrancy || 0) >= 0.75; });
+          if (!breedSelA && eligible[0]) breedSelA = eligible[0].id;
+          if ((!breedSelB || breedSelB === breedSelA) && eligible[1]) breedSelB = eligible[1].id;
+          else if (!breedSelB && eligible[0]) breedSelB = eligible[0].id;
+
+          const themeCards = Object.keys(THEMES).map(function (tid) {
+            const th = THEMES[tid];
+            const isUnlocked = unlockedThemes.indexOf(tid) !== -1;
+            const isActive = activeTheme === tid;
+            const canBuy = isUnlocked || (coins >= (th.priceCoins || 0) && pearls >= (th.pricePearls || 0));
+            return (
+              '<div class="shop-card">' +
+                '<div class="shop-card-top">' +
+                  '<div class="swatch-box" style="background:' + esc(th.previewGrad) + '"></div>' +
+                  '<div class="shop-info">' +
+                    '<div class="shop-name-row"><span class="shop-item-name">' + esc(th.name) + '</span>' + (isActive ? '<span class="rarity-badge rarity-rare">Đang dùng</span>' : '') + '</div>' +
+                    '<div class="shop-item-sub">' + esc(th.description) + '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="shop-card-bottom">' +
+                  '<div class="price-tag">' + (isUnlocked ? '<span class="stat-chip">Đã mở khóa</span>' : renderPriceHtml(th.priceCoins, th.pricePearls)) + '</div>' +
+                  '<button type="button" class="glass-btn ' + (isActive ? '' : 'btn-primary') + '" data-buy-kind="theme" data-buy-id="' + esc(tid) + '"' + (isActive || !canBuy ? ' disabled' : '') + '>' + (isActive ? 'Đang bật' : (isUnlocked ? 'Áp dụng' : 'Mở khóa')) + '</button>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('');
+
+          const breedOptionsA = eligible.map(function (f) {
+            const sel = f.id === breedSelA ? ' selected' : '';
+            return '<option value="' + esc(f.id) + '"' + sel + '>' + esc(f.name) + ' (' + Math.round((f.growth || 1) * 100) + '%)</option>';
+          }).join('');
+          const breedOptionsB = eligible.map(function (f) {
+            const sel = f.id === breedSelB ? ' selected' : '';
+            return '<option value="' + esc(f.id) + '"' + sel + '>' + esc(f.name) + ' (' + Math.round((f.growth || 1) * 100) + '%)</option>';
+          }).join('');
+
+          const canBreed = eligible.length >= 2 && coins >= 100 && pearls >= 2;
+          html =
+            '<div class="shop-section-title">🧬 Phòng Lai Tạo Cá (100 Xu + 2 Ngọc)</div>' +
+            '<div class="shop-card">' +
+              '<div class="shop-item-sub" style="margin-bottom:8px;">Chọn 2 chú cá trưởng thành (≥95% kích thước, ≥75% sắc màu) để ấp Trứng Cá Lai độc nhất:</div>' +
+              (eligible.length < 2
+                ? '<div class="shop-note-banner">Hiện có ' + eligible.length + '/2 cá đủ điều kiện. Hãy cho cá ăn thêm để lớn nhanh nhé!</div>'
+                : ('<div class="breed-select-row">' +
+                    '<select id="aq-breed-a" class="glass-input">' + breedOptionsA + '</select>' +
+                    '<span style="opacity:0.7;">×</span>' +
+                    '<select id="aq-breed-b" class="glass-input">' + breedOptionsB + '</select>' +
+                  '</div>')) +
+              '<div class="shop-card-bottom" style="margin-top:8px;">' +
+                '<span class="stat-chip">🥚 Đang ấp: ' + Object.keys(state.eggs || {}).length + '</span>' +
+                '<button type="button" class="glass-btn btn-primary" data-breed-submit="1"' + (canBreed ? '' : ' disabled') + '>🥚 Ấp Trứng Lai</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="shop-section-title" style="margin-top:10px;">🌊 Chủ Đề Bể Cá & Sự Kiện Co-op</div>' +
+            themeCards +
+            '<div class="shop-card">' +
+              '<div class="shop-item-name" style="margin-bottom:6px;">⚡ Kích hoạt Sự Kiện Co-op ngay</div>' +
+              '<div class="breed-select-row">' +
+                '<button type="button" class="glass-btn" data-trigger-event="pearl_rain">🌧️ Mưa Ngọc Trai</button>' +
+                '<button type="button" class="glass-btn" data-trigger-event="shadow_jelly">🪼 Sứa Bóng Đêm</button>' +
+              '</div>' +
+            '</div>';
+        } else if (activeShopTab === 'ai') {
+          const credits = Number(state.aiFreeCredits) || 0;
+          const canAdopt = credits > 0 || (coins >= 90 && pearls >= 1);
+          const previewHtml = aiDesignResult && aiDesignResult.spec ? (function () {
+            const sp = aiDesignResult.spec;
+            const pal = sp.palette || {};
+            const sw = 'linear-gradient(135deg, ' + (pal.primary || '#6366f1') + ', ' + (pal.secondary || '#38bdf8') + ', ' + (pal.accent || '#fde047') + ')';
+            return (
+              '<div class="shop-card ai-preview-card">' +
+                '<div class="shop-card-top">' +
+                  '<div class="swatch-box" style="background:' + esc(sw) + '"></div>' +
+                  '<div class="shop-info">' +
+                    '<div class="shop-name-row"><span class="shop-item-name">' + esc(sp.name) + '</span><span class="rarity-badge rarity-epic">' + (aiDesignResult.source === 'gemini' ? 'Gemini AI' : 'Phác Thảo AI') + '</span></div>' +
+                    '<div class="shop-item-sub">' + esc(sp.subtitle) + '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="shop-item-sub" style="margin:6px 0;">“' + esc(sp.backstory) + '”</div>' +
+                '<div class="shop-card-bottom">' +
+                  '<div class="price-tag">' + (credits > 0 ? '<span class="stat-chip">🎁 Lượt miễn phí: ' + credits + '</span>' : renderPriceHtml(90, 1)) + '</div>' +
+                  '<button type="button" class="glass-btn btn-primary" data-ai-adopt="1"' + (canAdopt ? '' : ' disabled') + '>🐠 Thả Vào Bể</button>' +
+                '</div>' +
+              '</div>'
+            );
+          })() : '';
+
+          html =
+            '<div class="shop-card">' +
+              '<div class="shop-item-name" style="margin-bottom:4px;">✨ Thiết Kế Loài Cá Độc Bản (AI)</div>' +
+              '<div class="shop-item-sub" style="margin-bottom:8px;">Mô tả hình dáng, màu sắc hoặc ý tưởng — Gemini sẽ tạo hình loài cá mới cho cả phòng!</div>' +
+              '<textarea id="aq-ai-prompt" class="glass-input ai-prompt-box" rows="2" placeholder="VD: Cá betta ngân hà tím băng tuyết, vây dài phát sáng vàng...">' + esc(aiPromptDraft) + '</textarea>' +
+              '<div class="ai-presets-row">' +
+                '<button type="button" class="stat-chip ai-chip-btn" data-ai-preset="Cá Betta ngân hà tím băng tuyết vây lụa phát sáng">🌌 Betta Ngân Hà</button>' +
+                '<button type="button" class="stat-chip ai-chip-btn" data-ai-preset="Rồng biển lá ngọc bích phát quang rực rỡ">🐉 Rồng Biển Ngọc</button>' +
+                '<button type="button" class="stat-chip ai-chip-btn" data-ai-preset="Cá đuối Manta hoàng hôn ánh vàng kim">🌅 Manta Hoàng Hôn</button>' +
+              '</div>' +
+              '<div class="shop-card-bottom" style="margin-top:8px;">' +
+                '<span class="stat-chip">' + (credits > 0 ? '🎁 Còn ' + credits + ' lượt miễn phí' : '90 Xu + 1 Ngọc / cá') + '</span>' +
+                '<button type="button" class="glass-btn btn-primary" data-ai-generate="1"' + (aiDesigning ? ' disabled' : '') + '>' + (aiDesigning ? '⏳ Đang thiết kế...' : '✨ Thiết Kế Cá') + '</button>' +
+              '</div>' +
+            '</div>' + previewHtml;
         }
 
         if (refs.shopContent.dataset.lastHtml !== html) {
@@ -1254,6 +1685,88 @@
           refs.shopContent.dataset.lastHtml = html;
           refs.shopContent.scrollTop = prevScroll;
         }
+      },
+
+      renderQuests: function (state) {
+        if (!refs.lbContent || !state) return;
+        const quests = Aq.QUESTS || [];
+        const qState = state.quests || { progress: {}, claimed: {} };
+        const progMap = qState.progress || {};
+        const claimedMap = qState.claimed || {};
+
+        const html = quests.map(function (q) {
+          const cur = Math.min(q.target, Number(progMap[q.metric]) || 0);
+          const pct = Math.round((cur / q.target) * 100);
+          const isDone = cur >= q.target;
+          const isClaimed = Boolean(claimedMap[q.id]);
+          return (
+            '<div class="shop-card">' +
+              '<div class="shop-name-row" style="margin-bottom:4px;">' +
+                '<span class="shop-item-name">' + esc(q.title) + '</span>' +
+                '<span class="rarity-badge ' + (isClaimed ? 'rarity-rare' : (isDone ? 'rarity-legendary' : '')) + '">' + (isClaimed ? 'Đã nhận' : (cur + '/' + q.target)) + '</span>' +
+              '</div>' +
+              '<div class="shop-item-sub">' + esc(q.description) + '</div>' +
+              '<div class="tooltip-track" style="margin:8px 0;"><div class="tooltip-fill is-happy" style="width:' + pct + '%"></div></div>' +
+              '<div class="shop-card-bottom">' +
+                '<div class="price-tag">' + renderPriceHtml(q.rewardCoins, q.rewardPearls) + '</div>' +
+                '<button type="button" class="glass-btn ' + (isDone && !isClaimed ? 'btn-primary' : '') + '" data-claim-quest="' + esc(q.id) + '"' + (isDone && !isClaimed ? '' : ' disabled') + '>' + (isClaimed ? '✓ Hoàn tất' : (isDone ? '🎁 Nhận Thưởng' : 'Đang thực hiện')) + '</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        if (refs.lbContent.dataset.lastHtml !== html) {
+          refs.lbContent.innerHTML = html;
+          refs.lbContent.dataset.lastHtml = html;
+        }
+      },
+
+      showFishModal: function (fish) {
+        if (!refs.fishModal || !refs.fishModalBody || !fish) return;
+        activeModalFishId = fish.id;
+        const SPECIES = Aq.SPECIES || {};
+        const sp = SPECIES[fish.speciesId] || {};
+        const spName = (fish.customSpec && fish.customSpec.subtitle) || sp.name || fish.speciesId;
+        const accs = Aq.ACCESSORIES || {};
+        const curAcc = fish.accessory || 'none';
+        const care = fish.careStats || {};
+        const careList = Object.keys(care).sort(function (a, b) { return care[b] - care[a]; }).slice(0, 3)
+          .map(function (n) { return esc(n) + ' (' + care[n] + '💖)'; }).join(', ') || 'Chưa có — hãy thả tim cho bé!';
+
+        refs.fishModalBody.innerHTML =
+          '<div class="drawer-header" style="padding:0 0 10px 0;border-bottom:1px solid var(--glass-border);">' +
+            '<h3 class="drawer-title">🐟 Hồ Sơ: ' + esc(fish.name) + '</h3>' +
+            '<button type="button" class="glass-btn btn-icon" data-close-fish-modal="1">✕</button>' +
+          '</div>' +
+          '<div class="shop-item-sub" style="margin:8px 0;">' + esc(spName) + (fish.backstory ? '<br><em>“' + esc(fish.backstory) + '”</em>' : '') + '</div>' +
+          '<div class="lobby-field" style="margin-top:8px;">' +
+            '<label class="lobby-label">Đổi tên cá</label>' +
+            '<div class="lobby-join-row">' +
+              '<input id="aq-fish-rename-input" class="glass-input" type="text" maxlength="24" value="' + esc(fish.name || '') + '">' +
+              '<button type="button" class="glass-btn btn-primary" data-save-fish-name="1">Lưu Tên</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="lobby-field" style="margin-top:8px;">' +
+            '<label class="lobby-label">Phụ kiện trang trí</label>' +
+            '<div class="breed-select-row">' +
+              Object.keys(accs).map(function (aid) {
+                const a = accs[aid];
+                return '<button type="button" class="glass-btn' + (curAcc === aid ? ' active' : '') + '" data-fish-acc="' + esc(aid) + '">' + esc(a.icon + ' ' + a.name) + '</button>';
+              }).join('') +
+            '</div>' +
+          '</div>' +
+          '<div class="shop-item-sub" style="margin-top:10px;">💖 Người chăm tích cực: ' + careList + '</div>' +
+          '<button type="button" class="glass-btn btn-primary" style="width:100%;margin-top:12px;" data-fish-ai-talk="1">💬 Nghe "Tiếng Lòng" của ' + esc(fish.name) + ' (AI)</button>';
+
+        refs.fishModal.classList.remove('hidden');
+      },
+
+      flashCamera: function () {
+        if (!refs.photoFlash) return;
+        refs.photoFlash.classList.remove('hidden');
+        setTimeout(function () {
+          if (refs.photoFlash) refs.photoFlash.classList.add('hidden');
+        }, 220);
       },
 
       renderLeaderboard: function (players, localPlayerId) {
@@ -1340,7 +1853,8 @@
             '<div class="tooltip-bar-row"><span>Kích thước</span><div class="tooltip-track"><div class="tooltip-fill" style="width:' + growthBar + '%"></div></div><span>' + growthPct + '%</span></div>' +
             '<div class="tooltip-bar-row"><span>Sắc màu</span><div class="tooltip-track"><div class="tooltip-fill is-vibrancy" style="width:' + Math.min(100, vibPct) + '%"></div></div><span>' + vibPct + '%</span></div>' +
             '<div class="tooltip-bar-row"><span>Vui vẻ</span><div class="tooltip-track"><div class="tooltip-fill is-happy" style="width:' + happyPct + '%"></div></div><span>' + happyPct + '%</span></div>' +
-          '</div>';
+          '</div>' +
+          '<div class="tooltip-hint">💡 Nháy đúp để đổi tên, phụ kiện & hỏi AI</div>';
 
         refs.fishTooltip.classList.remove('hidden');
 
