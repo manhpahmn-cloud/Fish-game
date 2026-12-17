@@ -14,6 +14,7 @@ $jsFiles      = @(
     'src\gameplay.js'
 )
 $outPath      = Join-Path $root 'aquarium_multiplayer.html'
+$indexPath    = Join-Path $root 'index.html'
 
 if (-not (Test-Path -LiteralPath $templatePath)) {
     throw "Missing template file: $templatePath"
@@ -77,7 +78,8 @@ if ($scriptStartIdx -lt 0 -or $firebaseIdx -lt 0 -or ($firebaseIdx - $scriptStar
 }
 
 [System.IO.File]::WriteAllText($outPath, $output, $utf8NoBom)
+[System.IO.File]::WriteAllText($indexPath, $output, $utf8NoBom)
 
 $info = Get-Item -LiteralPath $outPath
 $sizeKB = [Math]::Round($info.Length / 1KB, 2)
-Write-Host "Packed successfully: $outPath ($sizeKB KB, UTF-8 without BOM)"
+Write-Host "Packed successfully: $outPath and $indexPath ($sizeKB KB, UTF-8 without BOM)"
